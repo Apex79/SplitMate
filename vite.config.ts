@@ -14,8 +14,8 @@ export default defineConfig({
         name: 'SplitMate',
         short_name: 'SplitMate',
         description: 'Split expenses. Not friendships.',
-        theme_color: '#047857',
-        background_color: '#f8fafc',
+        theme_color: '#a14d3a',
+        background_color: '#faf9f7',
         display: 'standalone',
         start_url: '/',
         icons: [
@@ -25,6 +25,7 @@ export default defineConfig({
         ],
       },
       workbox: {
+        importScripts: ['/push-notifications.js'],
         globPatterns: ['**/*.{js,css,html,svg,png,woff2,webmanifest}'],
         navigateFallbackDenylist: [/^\/auth\/callback(?:\/|$)/],
         cleanupOutdatedCaches: true,

@@ -82,35 +82,20 @@ export function AppLayout() {
 
   return (
     <div className="app-shell">
-      <aside className="sidebar">
-        <Brand />
-        <nav aria-label="Workspace">{navigation.map(navItem)}</nav>
-        <div className="sidebar-end">
-          <Link to={`${base}/profile`} className="sidebar-person">
-            <Avatar name={name} src={data?.profile.avatar} />
-            <span>
-              {name}
-              <small>{demo ? 'Demo workspace' : 'Personal workspace'}</small>
-            </span>
-          </Link>
-          {!demo && (
-            <Button variant="ghost" onClick={() => void logout()}>
-              <LogOut size={17} /> Log out
-            </Button>
-          )}
-        </div>
-      </aside>
-      <div className="app-main">
-        <header className="app-header">
-          <div>
-            {path.split('/').length > 2 && (
-              <Link className="icon-button" to={backTo} aria-label="Back">
-                <ArrowLeft size={20} />
-              </Link>
-            )}
-            <span>{routeTitle}</span>
+      <header className="app-header">
+        <div className="app-header-inner">
+          <div className="app-brand">
+            <Brand />
           </div>
-          <div>
+          <nav className="workspace-nav" aria-label="Workspace">
+            {[navigation[0], navigation[1], navigation[3]].map(navItem)}
+          </nav>
+          <div className="workspace-actions">
+            <Button className="header-add" asChild>
+              <Link to={`${base}/expenses/new`}>
+                <Plus size={17} /> Add expense
+              </Link>
+            </Button>
             <ThemeControl compact />
             <Link
               className="icon-button header-bell"
@@ -120,12 +105,34 @@ export function AppLayout() {
               <Bell size={20} />
               {unread > 0 && <span>{unread > 9 ? '9+' : unread}</span>}
             </Link>
+            <Link
+              className="icon-button account-settings"
+              to={`${base}/settings`}
+              aria-label="Settings"
+            >
+              <Settings size={19} />
+            </Link>
             <Link to={`${base}/profile`} aria-label="Profile">
               <Avatar name={name} src={data?.profile.avatar} />
             </Link>
+            {!demo && (
+              <button className="icon-button" onClick={() => void logout()} aria-label="Log out">
+                <LogOut size={17} />
+              </button>
+            )}
           </div>
-        </header>
+        </div>
+      </header>
+      <div className="app-main">
         <main className="workspace-main">
+          {path.split('/').length > 2 && (
+            <div className="workspace-breadcrumb">
+              <Link className="icon-button" to={backTo} aria-label="Back">
+                <ArrowLeft size={19} />
+              </Link>
+              <span>{routeTitle}</span>
+            </div>
+          )}
           {demo && (
             <div className="demo-banner">
               <span>

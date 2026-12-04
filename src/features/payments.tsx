@@ -1,12 +1,12 @@
 import { useRef, useState } from 'react'
-import { Check, Clipboard, Download, QrCode, Upload, X, Zap } from 'lucide-react'
+import { Check, Clipboard, Download, QrCode, X, Zap } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
 import { Link, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { Avatar, Button, Empty, ErrorState, Field, PageHead, Sheet } from '../components/ui'
 import { DateText, StatusPill } from '../components/workspace-ui'
 import { useBase, useWorkspaceMutation, WorkspaceData } from '../lib/workspace'
-import { readImage } from '../services/storage'
+import { AttachmentInput, AttachmentView } from '../components/attachment'
 import { person, type Expense, type Settlement, type Workspace } from '../services/workspace'
 import { currency, upiLink } from '../utils/money'
 
@@ -20,7 +20,7 @@ export function PaymentDetail() {
         )
         const expense = state.expenses.find((item) => item.id === payment?.expenseId)
         return payment && expense ? (
-          <PaymentView state={state} payment={payment} expense={expense} />
+          <PaymentView key={payment.id} state={state} payment={payment} expense={expense} />
         ) : (
           <Empty title="Payment request unavailable" />
         )
@@ -56,8 +56,7 @@ function PaymentView({
   const lock = useRef(false)
   const [decision, setDecision] = useState<Choice | null>(null)
   const [proof, setProof] = useState<string>()
-  const [progress, setProgress] = useState<number | null>(null)
-  const [fileVersion, setFileVersion] = useState(0)
+  const [readingProof, setReadingProof] = useState(false)
   const [reason, setReason] = useState('')
   const [error, setError] = useState('')
 
@@ -70,12 +69,11 @@ function PaymentView({
         type: 'updateSettlement',
         id: payment.id,
         status: decision,
-        proof,
+        proof: decision === 'awaiting' ? proof : undefined,
         reason: reason.trim() || undefined,
       })
       setDecision(null)
       setProof(undefined)
-      setFileVersion((value) => value + 1)
       setReason('')
       toast.success(
         decision === 'awaiting'
@@ -153,12 +151,11 @@ function PaymentView({
               </div>
             )}
           </dl>
-          {payment.proof && (
-            <div className="proof-view">
-              <h3>Submitted payment proof</h3>
-              <img src={payment.proof} alt="Submitted payment screenshot" />
-            </div>
-          )}
+          <AttachmentView
+            kind="bill"
+            value={group?.members.includes(state.profile.id) ? expense.bill : undefined}
+          />
+          <AttachmentView kind="proof" value={payment.proof} />
           {reviewable && (
             <div className="action-row">
               <Button onClick={() => setDecision('confirmed')}>
@@ -238,55 +235,16 @@ function PaymentView({
                 </Button>
               )}
             </div>
-            <div className="proof-input">
-              <h3>
-                <Upload size={17} /> Payment proof (optional)
-              </h3>
-              <p className="muted">
-                JPEG, PNG or WebP, up to 1 MB. Demo screenshots are kept only in this tab’s memory.
-              </p>
-              <Field label={proof ? 'Replace screenshot' : 'Attach screenshot'}>
-                <input
-                  key={fileVersion}
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  disabled={progress !== null || mutation.isPending}
-                  onChange={async (event) => {
-                    const file = event.target.files?.[0]
-                    if (!file) return
-                    setProgress(0)
-                    setError('')
-                    try {
-                      setProof(await readImage(file, setProgress))
-                    } catch (issue) {
-                      setError((issue as Error).message)
-                    } finally {
-                      setProgress(null)
-                    }
-                  }}
-                />
-              </Field>
-              {progress !== null && (
-                <progress aria-label="Reading screenshot" value={progress} max={100} />
-              )}
-              {proof && (
-                <div className="image-edit">
-                  <img src={proof} alt="Screenshot preview" />
-                  <Button
-                    variant="ghost"
-                    onClick={() => {
-                      setProof(undefined)
-                      setFileVersion((value) => value + 1)
-                    }}
-                  >
-                    Remove proof
-                  </Button>
-                </div>
-              )}
-            </div>
+            <AttachmentInput
+              kind="proof"
+              value={proof}
+              onChange={setProof}
+              onBusy={setReadingProof}
+              disabled={mutation.isPending}
+            />
             {error && <ErrorState message={error} />}
             <Button
-              disabled={progress !== null || mutation.isPending}
+              disabled={readingProof || mutation.isPending}
               onClick={() => {
                 setError('')
                 setDecision('awaiting')

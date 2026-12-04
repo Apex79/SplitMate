@@ -1,9 +1,33 @@
 // @vitest-environment jsdom
-import { beforeEach, expect, it } from 'vitest'
+import { beforeEach, expect, it, vi } from 'vitest'
 import { balances, type Command } from './workspace'
 import { demoService } from './demo-workspace'
 
-beforeEach(() => localStorage.clear())
+const browserAttachments = vi.hoisted(() => new Map<string, string>())
+vi.mock('./demo-attachments', () => ({
+  loadDemoAttachments: (ids: string[]) =>
+    Promise.resolve(
+      new Map(
+        ids.flatMap((id) => {
+          const value = browserAttachments.get(id)
+          return value ? [[id, value] as const] : []
+        }),
+      ),
+    ),
+  updateDemoAttachments: (adds: Map<string, string>, deletes: string[] = []) => {
+    for (const [id, image] of adds) browserAttachments.set(id, image)
+    for (const id of deletes) browserAttachments.delete(id)
+    return Promise.resolve()
+  },
+}))
+
+beforeEach(() => {
+  localStorage.clear()
+  browserAttachments.clear()
+})
+
+const picture =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jV1sAAAAASUVORK5CYII='
 
 it('reduces balances only after recipient confirmation', async () => {
   const start = await demoService.read()
@@ -49,8 +73,8 @@ it('recalculates equal shares and creates requests only for positive amounts owe
   ).toEqual(['dev', 'riya'])
 })
 
-it('keeps demo proof out of persistent browser storage', async () => {
-  const proof = 'data:image/png;base64,example'
+it('stores the proof separately from workspace metadata and reloads it from attachment storage', async () => {
+  const proof = picture
   await demoService.mutate({
     type: 'updateSettlement',
     id: 'pay-groceries',
@@ -61,6 +85,51 @@ it('keeps demo proof out of persistent browser storage', async () => {
     (await demoService.read()).settlements.find((payment) => payment.id === 'pay-groceries')?.proof,
   ).toBe(proof)
   expect(localStorage.getItem('splitmate-demo-v1')).not.toContain(proof)
+})
+
+it('stores an original bill on the expense, not on its settlements, and removes replaced images', async () => {
+  const command: Extract<Command, { type: 'saveExpense' }> = {
+    type: 'saveExpense',
+    requestId: 'dinner-with-bill',
+    data: {
+      groupId: 'hostel',
+      name: 'Dinner',
+      date: '2026-12-04',
+      category: 'Food',
+      amount: 30000,
+      method: 'equal',
+      shares: { alex: 15000, riya: 15000 },
+      upi: 'alex@example',
+      bill: picture,
+    },
+  }
+  const { id } = await demoService.mutate(command)
+  const withBill = await demoService.read()
+  expect(withBill.expenses.find((expense) => expense.id === id)?.bill).toBe(picture)
+  expect(withBill.settlements.find((payment) => payment.expenseId === id)?.proof).toBeUndefined()
+  expect(localStorage.getItem('splitmate-demo-v1')).not.toContain(picture)
+  expect(browserAttachments.size).toBe(1)
+  await demoService.mutate({ ...command, data: { ...command.data, id, bill: undefined } })
+  expect(
+    (await demoService.read()).expenses.find((expense) => expense.id === id)?.bill,
+  ).toBeUndefined()
+  expect(browserAttachments.size).toBe(0)
+})
+
+it('rejects unsupported attachment data without changing the payment status', async () => {
+  await expect(
+    demoService.mutate({
+      type: 'updateSettlement',
+      id: 'pay-groceries',
+      status: 'awaiting',
+      proof: 'data:image/png;base64,PGh0bWw+',
+    }),
+  ).rejects.toThrow('Payment proof must be')
+  expect(
+    (await demoService.read()).settlements.find((payment) => payment.id === 'pay-groceries')
+      ?.status,
+  ).toBe('pending')
+  expect(browserAttachments.size).toBe(0)
 })
 
 it('keeps rejected requests outstanding and allows a debtor to resubmit', async () => {

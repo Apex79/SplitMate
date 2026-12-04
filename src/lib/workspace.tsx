@@ -2,6 +2,7 @@ import { useEffect, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useLocation } from 'react-router-dom'
 import { toast } from 'sonner'
+import { useAuth } from './auth'
 import { Button, ErrorState, Loading } from '../components/ui'
 import type { Command, Workspace } from '../services/workspace'
 import { demoService } from '../services/demo-workspace'
@@ -11,34 +12,47 @@ export function useBase() {
   return useLocation().pathname.startsWith('/demo') ? '/demo' : '/app'
 }
 
-export function useWorkspace() {
+function useWorkspaceIdentity() {
   const demo = useBase() === '/demo'
+  const { session } = useAuth()
+  const userId = session?.user.id
+  return {
+    demo,
+    userId,
+    queryKey: demo ? ['workspace-demo'] : ['workspace-production', userId],
+  }
+}
+
+export function useWorkspace() {
+  const { demo, userId, queryKey } = useWorkspaceIdentity()
   const service = demo ? demoService : productionService
-  const key = demo ? 'workspace-demo' : 'workspace-production'
-  return useQuery({ queryKey: [key], queryFn: service.read, retry: false })
+  return useQuery({
+    queryKey,
+    queryFn: service.read,
+    retry: false,
+    enabled: demo || Boolean(userId),
+  })
 }
 
 export function useWorkspaceUpdates() {
-  const demo = useBase() === '/demo'
+  const { demo } = useWorkspaceIdentity()
   const client = useQueryClient()
   useEffect(() => {
-    const service = demo ? demoService : productionService
-    return service.subscribe?.(() => {
-      void client.invalidateQueries({
-        queryKey: [demo ? 'workspace-demo' : 'workspace-production'],
-      })
+    if (!demo) return
+    return demoService.subscribe?.(() => {
+      void client.invalidateQueries({ queryKey: ['workspace-demo'] })
     })
   }, [demo, client])
 }
 
 export function useWorkspaceMutation() {
-  const demo = useBase() === '/demo'
+  const { demo, queryKey } = useWorkspaceIdentity()
   const client = useQueryClient()
   return useMutation({
     mutationFn: (command: Command) => (demo ? demoService : productionService).mutate(command),
     onSuccess: async () => {
       await client.invalidateQueries({
-        queryKey: [demo ? 'workspace-demo' : 'workspace-production'],
+        queryKey,
       })
     },
     onError: (error) => toast.error(error.message),

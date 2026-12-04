@@ -120,14 +120,30 @@ try {
     .getByText('The selected shares must add up exactly to the expense total.', { exact: true })
     .waitFor()
   await page.getByRole('button', { name: 'Equal', exact: true }).click()
+  const image = fileURLToPath(new URL('../public/icon-192.png', import.meta.url))
+  const bill = page.getByLabel('Attach bill image')
+  await bill.setInputFiles({
+    name: 'fake.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from('not an image'),
+  })
+  await page.getByText('That file is not a supported image. Choose a JPEG, PNG or WebP.').waitFor()
+  await bill.setInputFiles(image)
+  await page.getByAltText('Bill image preview').waitFor()
+  await page.getByRole('button', { name: 'Remove bill' }).click()
+  await bill.setInputFiles(image)
+  await page.getByAltText('Bill image preview').waitFor()
   await review.click()
   const expenseModal = page.getByRole('dialog', { name: 'Confirm expense' })
   await expenseModal.getByText('₹100.01', { exact: true }).first().waitFor()
+  await expenseModal.getByAltText('Original expense bill').waitFor()
   await expenseModal.getByRole('button', { name: 'Confirm expense' }).evaluate((button) => {
     button.click()
     button.click()
   })
   await heading('Browser test lunch')
+  await page.reload()
+  await page.getByAltText('Original expense bill').waitFor()
   const expenseCount = await page.evaluate(
     () =>
       JSON.parse(localStorage.getItem('splitmate-demo-v1')).expenses.filter(
@@ -137,8 +153,9 @@ try {
   assert.equal(expenseCount, 1)
   await page.getByRole('link', { name: 'Edit', exact: true }).click()
   await heading('Edit expense')
+  await page.getByAltText('Bill image preview').waitFor()
   console.log(
-    'PASS invalid expense, custom split validation, excluding the payer, and single expense creation',
+    'PASS expense validation, creation, bill attachment validation, removal, reselection and reload',
   )
 
   await visit('/demo/payments/pay-groceries', 'Payment details')
@@ -149,7 +166,6 @@ try {
   ])
   assert.equal(download.suggestedFilename(), 'splitmate-payment-qr.svg')
   assert(await page.getByRole('button', { name: 'Pay using UPI' }).isDisabled())
-  const image = fileURLToPath(new URL('../public/icon-192.png', import.meta.url))
   await page.getByLabel('Attach screenshot').setInputFiles(image)
   await page.getByAltText('Screenshot preview').waitFor()
   await page.getByRole('button', { name: 'Remove proof' }).click()
@@ -159,6 +175,8 @@ try {
   await page.getByRole('button', { name: 'Mark payment as submitted' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Submit payment' }).click()
   await page.getByText('Awaiting confirmation', { exact: true }).waitFor()
+  await page.getByAltText('Submitted payment screenshot').waitFor()
+  await page.reload()
   await page.getByAltText('Submitted payment screenshot').waitFor()
   await visit('/demo/payments/pay-riya', 'Incoming payment')
   await page.getByRole('button', { name: 'Confirm payment', exact: true }).click()

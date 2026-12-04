@@ -1,0 +1,5 @@
+project_id = "splitmate"
+
+[functions.send-splitmate-reminders]
+# The scheduler uses a separate high-entropy bearer checked inside the function.
+verify_jwt = false

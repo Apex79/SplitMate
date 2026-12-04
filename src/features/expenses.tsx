@@ -6,6 +6,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { z } from 'zod'
 import { Avatar, Button, Empty, ErrorState, Field, PageHead, Sheet } from '../components/ui'
+import { AttachmentInput, AttachmentView } from '../components/attachment'
 import { CategoryTile, DateText, StatusPill } from '../components/workspace-ui'
 import { useBase, useWorkspaceMutation, WorkspaceData } from '../lib/workspace'
 import { readImage } from '../services/storage'
@@ -59,7 +60,12 @@ export function ExpenseEditor({ edit = false }: { edit?: boolean }) {
         {(state) => {
           const groups = state.groups.filter((group) => group.members.includes(state.profile.id))
           const expense = state.expenses.find((item) => item.id === expenseId)
-          if (edit && (!expense || !canChangeExpense(state, expense)))
+          if (
+            edit &&
+            (!expense ||
+              !groups.some((group) => group.id === expense.groupId) ||
+              !canChangeExpense(state, expense))
+          )
             return <Empty title="This expense can no longer be edited" />
           if (!groups.length)
             return (
@@ -72,6 +78,7 @@ export function ExpenseEditor({ edit = false }: { edit?: boolean }) {
             )
           return (
             <ExpenseForm
+              key={edit ? expense?.id : (params.get('group') ?? 'new')}
               state={state}
               expense={edit ? expense : undefined}
               initialGroup={
@@ -110,6 +117,8 @@ function ExpenseForm({
       Object.entries(expense?.shares ?? {}).map(([id, share]) => [id, asInput(share)]),
     ),
   )
+  const [bill, setBill] = useState(expense?.bill)
+  const [readingBill, setReadingBill] = useState(false)
   const [qr, setQr] = useState(expense?.qr)
   const [uploading, setUploading] = useState(false)
   const [error, setError] = useState('')
@@ -157,7 +166,7 @@ function ExpenseForm({
   const summary = <ExpenseSummary total={previewTotal} shares={shares} state={state} />
 
   function showReview(values: Fields) {
-    if (uploading || committing.current) return
+    if (uploading || readingBill || committing.current) return
     const upi =
       values.receiving === 'default'
         ? state.profile.upi
@@ -194,6 +203,7 @@ function ExpenseForm({
       shares,
       upi,
       qr: receivingQr,
+      bill,
     })
   }
 
@@ -259,6 +269,15 @@ function ExpenseForm({
                 <input type="date" {...register('date')} />
               </Field>
             </div>
+          </section>
+          <section className="panel form-panel">
+            <AttachmentInput
+              kind="bill"
+              value={bill}
+              onChange={setBill}
+              onBusy={setReadingBill}
+              disabled={mutation.isPending}
+            />
           </section>
           <section className="panel form-panel">
             <h2>
@@ -411,7 +430,7 @@ function ExpenseForm({
             These shares are a preview. The approved backend must validate the split when connected.
           </p>
           {error && <ErrorState message={error} />}
-          <Button type="submit" disabled={uploading || mutation.isPending}>
+          <Button type="submit" disabled={uploading || readingBill || mutation.isPending}>
             Review expense <ArrowRight size={16} />
           </Button>
         </aside>
@@ -425,6 +444,7 @@ function ExpenseForm({
         description={review?.name ?? 'Review the amount and contributions.'}
       >
         {review && <ExpenseSummary total={review.amount} shares={review.shares} state={state} />}
+        <AttachmentView kind="bill" value={review?.bill} />
         {error && <ErrorState message={error} />}
         <div className="action-row">
           <Button variant="outline" disabled={mutation.isPending} onClick={() => setReview(null)}>
@@ -558,6 +578,7 @@ function ExpenseView({
           <p>
             Paid by <strong>{payer.name}</strong>
           </p>
+          <AttachmentView kind="bill" value={expense.bill} />
           {expense.cancelled ? (
             <p className="negative">Expense cancelled</p>
           ) : (

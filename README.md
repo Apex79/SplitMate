@@ -15,7 +15,7 @@ npm run dev
 
 Open the Vite URL. The landing page has a standalone split calculator and a **Try the app demo** link. You can also open `/demo` directly.
 
-The demo uses a fictional account and records changes in this browser. Use **CAMPUS** to join a sample group. Weekend groceries has an outgoing payment and Dinner at Social has an incoming submission to review. The sample UPI IDs and QR codes are illustrative. Payment proof stays in memory until a page reload. Clear site data to reset the demo. Use sample inputs only.
+The demo uses a fictional account and records changes in this browser. Use **CAMPUS** to join a sample group. Weekend groceries has an outgoing payment and Dinner at Social has an incoming submission to review. The sample UPI IDs and QR codes are illustrative. Attach an original bill when creating an expense, or a separate payment screenshot when submitting a settlement. Both survive a reload in this browser; attachment images are stored locally in IndexedDB, not uploaded or shared with another device. Clear site data to reset the demo. Use sample inputs only.
 
 ## Stack and layout
 
@@ -24,7 +24,7 @@ React, Vite, strict TypeScript, Tailwind CSS, self-hosted Inter, shadcn-style co
 - `src/features/` contains the public site, authentication and workspace pages.
 - `src/components/` contains shared controls, the responsive workspace shell and list rows.
 - `src/lib/` contains auth, theme, Supabase setup, React Query integration and the service worker update prompt.
-- `src/services/` contains the workspace types, demo adapter, Supabase adapter placeholder, and storage and push interfaces.
+- `src/services/` contains the demo and authenticated workspace adapters, plus local attachment storage and Web Push device registration.
 - `src/utils/` contains integer-paise calculations and UPI encoding.
 - `scripts/browser-test.mjs` exercises the production build in Chromium.
 
@@ -43,15 +43,65 @@ React, Vite, strict TypeScript, Tailwind CSS, self-hosted Inter, shadcn-style co
 3. Enable Google in the Supabase provider panel and enter the Google OAuth client ID and secret there. Keep the secret out of Vite variables.
 4. Check that the SplitMate app callback is allowed in Supabase URL Configuration. Test Google sign-in in a browser with a test account.
 
-## Approved backend work still needed
+## Shared workspace and phone reminders
 
-The signed-in routes and Auth SDK are wired. Shared expense data is unavailable until `src/services/supabase-workspace.ts` can bind to approved Supabase resources. It returns an explicit error in the meantime. The demo adapter is selected only under `/demo`.
+The no-auth demo is still local-only. **Show local test notification** in demo Settings exercises
+the site's service worker, but does not subscribe the device or send a remote reminder.
 
-- Approve tables and RLS for profiles, group membership and invitations, expenses, participants, settlements, activity and notifications. Generate database types from the approved schema.
-- Define transactional, idempotent expense and settlement commands. Recalculate integer-paise shares server-side, reject unauthorized changes, and only reduce outstanding balances on recipient confirmation. Define invitation expiry, rotation and membership administration.
-- Define authorized storage buckets and upload policies for avatars, group media, receiving QR images and payment proof. Serve proof using scoped or short-lived signed access.
-- Enable required Supabase Realtime publications and add group- and user-scoped subscriptions through the workspace adapter. Background push additionally needs subscription storage, VAPID keys, Edge Functions, and service worker push handling.
-- Review the development-preview terms and privacy content before opening registration to real users.
+The checked-in Supabase migrations implement a small authenticated shared workflow: create an invite-only
+group, add an equal/custom expense with a receiving UPI ID, submit an unpaid share, and let only the
+receiver confirm or reject it. This provides the authoritative unpaid-share source for remote reminders.
+Existing attachment flows remain demo-only until private live storage policies and file transactions
+are added separately. Live activity and the in-app notification feed are not part of this integration.
+
+### Configure Web Push on an isolated test project first
+
+Only perform these setup steps against a project and HTTPS deployment you control and are authorized
+to change. No remote delivery is enabled by an ordinary preview build.
+
+1. Configure Supabase Auth and apply the two migrations to a fresh test project (review them before
+   using a live project). Check that PostgREST refreshes its public function schema.
+2. Generate a Web Push VAPID key pair with the pinned `web-push` tool. Put **only the public key**
+   in the site's `VITE_WEB_PUSH_PUBLIC_KEY` build variable, alongside the existing public Supabase
+   configuration. Keep the VAPID private key and the service role key out of Vite, Git, and logs.
+3. Set the Edge Function secrets `SPLITMATE_VAPID_PUBLIC_KEY`, `SPLITMATE_VAPID_PRIVATE_KEY`
+   and `SPLITMATE_VAPID_SUBJECT` (a real contact URI such as `mailto:operator@example.org`).
+   Set `SPLITMATE_SCHEDULER_SECRET` to a separate high-entropy secret of at least 32 characters.
+   The worker uses the server-only Supabase URL and service-role key supplied by its runtime.
+4. Deploy `send-splitmate-reminders` from the function folder with the provided `verify_jwt = false`
+   setting so its private Scheduler bearer can reach the worker. The worker rejects missing,
+   incorrect or unconfigured Scheduler authorization before it accesses the database. Do not use
+   the public Supabase key as the Scheduler secret.
+5. Enable `pg_cron` and `pg_net` on the staging database. In Supabase Vault store the exact
+   deployed HTTPS worker URL as `splitmate_reminders_url`, and the same Scheduler secret as
+   `splitmate_scheduler_secret`. Run `supabase/schedules/splitmate-reminders.sql` separately
+   after these values exist; this registers the 15-minute schedule without exposing a secret in
+   migration code. Disable the schedule with `select cron.unschedule('splitmate-payment-reminders');`.
+6. On a supported testing phone, sign into an opted-in debtor test account and select **Enable
+   automatic reminders** in Settings. On iPhone, add the HTTPS site to the Home Screen and open
+   it from there before requesting permission. For Android, test a current Chrome version. Only
+   test accounts and devices should be used in staging; the preview URL by itself cannot demonstrate
+   a remote push.
+
+Reminder behavior: once a share is overdue 24 hours from creation, the scheduler can make one
+delivery attempt per opted-in device. Awaiting-confirmation, confirmed and cancelled shares are
+excluded, and the status and opt-in are checked again immediately before delivery. A reminder
+contains no amount, name, group, expense, UPI ID, link from the payload, or attachment. The next
+scheduled run does not retry uncertain failures, to avoid duplicate alerts after a provider has
+possibly accepted a request. Notifications can still be delayed or suppressed by a device/OS.
+Signing out removes the current device's subscription. Turning off this device does not affect any
+other device you opted in. An expired provider subscription must be enabled again after it is cleared.
+Check server aggregate outputs for delivery acceptance; acceptance is not proof the phone displayed it.
+
+To verify actual remote delivery, use a dummy group with separate test payer and debtor, advance one
+test share's due time using admin SQL **only in staging** (or wait 24 hours), close pwa tabs, and
+wait for the schedule. Also verify an opted-out test device, an awaiting payment, and a confirmed
+payment remain silent. There is no automatic push to demo data.
+
+For authorization and duplicate-delivery regression checks without a Supabase project, install
+`@electric-sql/pglite` in a temporary directory, then run
+`PGLITE_MODULE=/absolute/path/to/@electric-sql/pglite/dist/index.js node scripts/test-push-database.mjs`.
+This uses isolated Postgres and mocked Supabase auth identities, and never sends a push.
 
 ## Checks and deployment
 

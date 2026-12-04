@@ -27,3 +27,7 @@ dist-ssr
 .env.*
 !.env.example
 coverage/
+
+# Supabase CLI local metadata
+supabase/.temp/
+supabase/.branches/

@@ -1,3 +1,5 @@
+import { loadDemoAttachments, updateDemoAttachments } from './demo-attachments'
+import { isAttachmentImage } from './storage'
 import { customSplitValid, equalShares, upiPattern } from '../utils/money'
 import {
   canChangeExpense,
@@ -15,7 +17,6 @@ const friends = [
 ]
 const storageKey = 'splitmate-demo-v1'
 const demoUpdates = new EventTarget()
-let demoProofs = new Map<string, string>()
 
 function sample(): Workspace {
   const now = new Date().toISOString()
@@ -135,27 +136,74 @@ function sample(): Workspace {
   }
 }
 
-function readDemo(): Workspace {
-  const stored = localStorage.getItem(storageKey)
-  const state: Workspace = stored ? JSON.parse(stored) : sample()
-  return {
-    ...state,
-    settlements: state.settlements.map((settlement) => ({
-      ...settlement,
-      proof: demoProofs.get(settlement.id),
-    })),
-  }
+type StoredWorkspace = Omit<Workspace, 'expenses' | 'settlements'> & {
+  expenses: (Omit<Workspace['expenses'][number], 'bill'> & { billRef?: string })[]
+  settlements: (Omit<Workspace['settlements'][number], 'proof'> & { proofRef?: string })[]
 }
 
-function persistDemo(state: Workspace) {
-  const proofs = new Map<string, string>()
-  const settlements = state.settlements.map(({ proof, ...settlement }) => {
-    if (proof) proofs.set(settlement.id, proof)
-    return settlement
-  })
-  localStorage.setItem(storageKey, JSON.stringify({ ...state, settlements }))
-  demoProofs = proofs
+async function readDemo() {
+  const raw = localStorage.getItem(storageKey)
+  const stored: StoredWorkspace = raw ? JSON.parse(raw) : sample()
+  const ids = [
+    ...stored.expenses.flatMap(({ billRef }) => (billRef ? [billRef] : [])),
+    ...stored.settlements.flatMap(({ proofRef }) => (proofRef ? [proofRef] : [])),
+  ]
+  const images = await loadDemoAttachments(ids)
+  function resolve(ref?: string) {
+    const image = ref ? images.get(ref) : undefined
+    return image && isAttachmentImage(image) ? image : undefined
+  }
+  const state: Workspace = {
+    ...stored,
+    expenses: stored.expenses.map(({ billRef, ...expense }) => ({
+      ...expense,
+      bill: resolve(billRef),
+    })),
+    settlements: stored.settlements.map(({ proofRef, ...settlement }) => ({
+      ...settlement,
+      proof: resolve(proofRef),
+    })),
+  }
+  return { state, stored, images, raw, ids }
+}
+
+async function persistDemo(state: Workspace, previous: Awaited<ReturnType<typeof readDemo>>) {
+  const additions = new Map<string, string>()
+  const kept = new Set<string>()
+  const expenseRefs = new Map(previous.stored.expenses.map(({ id, billRef }) => [id, billRef]))
+  const settlementRefs = new Map(
+    previous.stored.settlements.map(({ id, proofRef }) => [id, proofRef]),
+  )
+  function reference(image?: string, existing?: string) {
+    if (!image) return undefined
+    const reuse = Boolean(existing && previous.images.get(existing) === image)
+    const id = reuse ? existing! : crypto.randomUUID()
+    if (!reuse) additions.set(id, image)
+    kept.add(id)
+    return id
+  }
+  const expenses = state.expenses.map(({ bill, ...expense }) => ({
+    ...expense,
+    billRef: reference(bill, expenseRefs.get(expense.id)),
+  }))
+  const settlements = state.settlements.map(({ proof, ...settlement }) => ({
+    ...settlement,
+    proofRef: reference(proof, settlementRefs.get(settlement.id)),
+  }))
+  await updateDemoAttachments(additions)
+  try {
+    if (localStorage.getItem(storageKey) !== previous.raw)
+      throw new Error('The demo changed in another tab. Refresh and try again.')
+    localStorage.setItem(storageKey, JSON.stringify({ ...state, expenses, settlements }))
+  } catch (error) {
+    await updateDemoAttachments(new Map(), [...additions.keys()]).catch(() => undefined)
+    throw error
+  }
   demoUpdates.dispatchEvent(new Event('update'))
+  await updateDemoAttachments(
+    new Map(),
+    previous.ids.filter((id) => !kept.has(id)),
+  ).catch(() => undefined)
 }
 
 function record(
@@ -240,6 +288,8 @@ function applyDemo(state: Workspace, command: Command): { id?: string } {
     }
     case 'saveExpense': {
       const data = command.data
+      if (data.bill && !isAttachmentImage(data.bill))
+        throw new Error('The bill must be a JPEG, PNG or WebP image up to 1 MB.')
       const group = state.groups.find(
         (item) => item.id === data.groupId && item.members.includes(demoId),
       )
@@ -285,6 +335,7 @@ function applyDemo(state: Workspace, command: Command): { id?: string } {
       if (!expense || !canChangeExpense(state, expense))
         throw new Error('This expense can no longer be cancelled.')
       expense.cancelled = true
+      expense.bill = undefined
       state.settlements = state.settlements.filter((item) => item.expenseId !== expense.id)
       record(state, 'Expenses', 'Expense cancelled', expense.name, `/expenses/${expense.id}`)
       return {}
@@ -295,6 +346,8 @@ function applyDemo(state: Workspace, command: Command): { id?: string } {
       if (command.status === 'awaiting') {
         if (payment.from !== demoId || !['pending', 'rejected'].includes(payment.status))
           throw new Error('This payment cannot be submitted.')
+        if (command.proof && !isAttachmentImage(command.proof))
+          throw new Error('Payment proof must be a JPEG, PNG or WebP image up to 1 MB.')
         payment.proof = command.proof
         payment.submittedAt = new Date().toISOString()
         payment.reason = undefined
@@ -323,12 +376,12 @@ function code() {
 
 export const demoService: WorkspaceService = {
   async read() {
-    return readDemo()
+    return (await readDemo()).state
   },
   async mutate(command) {
-    const state = readDemo()
-    const result = applyDemo(state, command)
-    persistDemo(state)
+    const prior = await readDemo()
+    const result = applyDemo(prior.state, command)
+    await persistDemo(prior.state, prior)
     return result
   },
   subscribe(onUpdate) {

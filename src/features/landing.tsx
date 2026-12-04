@@ -13,19 +13,16 @@ import {
   ArrowDownLeft,
   ArrowRight,
   ArrowUpRight,
-  Bell,
   Check,
   ChevronDown,
   CircleCheck,
   Clock3,
-  CreditCard,
-  History,
   ImagePlus,
   LayoutGrid,
   Menu,
   Minus,
   Plus,
-  QrCode,
+  Paperclip,
   Receipt,
   Split,
   Users,
@@ -54,11 +51,6 @@ const features = [
   ],
   [Zap, 'Settle with UPI', 'Open your preferred UPI app to pay someone directly.'],
   [
-    QrCode,
-    'Amount-specific QR codes',
-    'Scan a QR with the recipient and exact amount already filled in.',
-  ],
-  [
     ImagePlus,
     'Optional payment proof',
     'Attach a screenshot when you mark a payment as submitted.',
@@ -68,8 +60,11 @@ const features = [
     'Confirm settlements',
     'The recipient reviews and confirms each submitted payment.',
   ],
-  [Bell, 'Stay in the loop', 'See payment requests and settlement updates in one place.'],
-  [History, 'Clear settlement history', 'Look back at what was paid, when, and by whom.'],
+  [
+    Paperclip,
+    'Keep the original bill',
+    'Attach the bill to the expense so everyone can see what they’re splitting.',
+  ],
 ] as const
 const steps = [
   'Create or join a group',
@@ -121,98 +116,39 @@ function Reveal({ children, className }: { children: ReactNode; className?: stri
 
 function Preview() {
   return (
-    <div className="preview-wrap" aria-label="Illustrative SplitMate dashboard">
-      <div className="preview-glow" />
-      <div className="preview-frame">
-        <div className="preview-top">
-          <span>
-            <i />
-            <i />
-            <i />
+    <figure className="receipt-stage">
+      <figcaption>Example · A dinner split</figcaption>
+      <div className="receipt-preview">
+        <div className="receipt-heading">
+          <span className="receipt-icon">
+            <Receipt size={21} aria-hidden="true" />
           </span>
-          <span className="preview-title">SplitMate</span>
-          <span className="preview-live">
-            <i /> APP PREVIEW
-          </span>
-        </div>
-        <div className="preview-body">
-          <aside className="preview-rail">
-            <LayoutGrid size={16} />
-            <Users size={16} />
-            <Receipt size={16} />
-            <History size={16} />
-            <span className="preview-avatar">A</span>
-          </aside>
-          <div className="preview-content">
-            <div className="preview-greeting">
-              <div>
-                <div>YOUR OVERVIEW</div>
-                <strong>Hey, Alex</strong>
-              </div>
-              <Bell size={17} />
-            </div>
-            <div className="preview-balance">
-              <span>Net balance</span>
-              <strong>
-                +₹1,240<span>.00</span>
-              </strong>
-              <div>
-                <span>
-                  <ArrowDownLeft size={13} /> To receive <b>₹1,680</b>
-                </span>
-                <span>
-                  <ArrowUpRight size={13} /> You owe <b>₹440</b>
-                </span>
-              </div>
-            </div>
-            <div className="preview-list-title">
-              Recent expenses{' '}
-              <span>
-                View all <ArrowRight size={11} />
-              </span>
-            </div>
-            <div className="preview-expense">
-              <span className="preview-tile">
-                <Utensils size={16} />
-              </span>
-              <div>
-                <b>Dinner at Social</b>
-                <span>Hostel crew · Today</span>
-              </div>
-              <strong>₹600.00</strong>
-            </div>
-            <div className="preview-expense">
-              <span className="preview-tile purple">
-                <CreditCard size={16} />
-              </span>
-              <div>
-                <b>Weekend groceries</b>
-                <span>Roommates · Yesterday</span>
-              </div>
-              <strong>₹840.00</strong>
-            </div>
+          <div>
+            <b>Dinner at the PG</b>
+            <span>Friday dinner · 5 people</span>
           </div>
+          <strong className="money">₹300</strong>
+        </div>
+        <div className="receipt-proof">
+          <Paperclip size={15} aria-hidden="true" /> Original bill attached
+        </div>
+        <div className="receipt-share">
+          <span>Your share</span>
+          <strong className="money">
+            ₹60<span>.00</span>
+          </strong>
+          <small>Send your share directly with UPI.</small>
+        </div>
+        <div className="receipt-foot">
+          <span>
+            <ArrowDownLeft size={15} aria-hidden="true" /> Paid by Riya
+          </span>
+          <span>
+            <ArrowUpRight size={15} aria-hidden="true" /> Equal split
+          </span>
         </div>
       </div>
-      <div className="float-card float-payment">
-        <span className="preview-tile">
-          <CircleCheck size={20} />
-        </span>
-        <div>
-          <b>Payment confirmed</b>
-          <span>Riya settled ₹120.00</span>
-        </div>
-      </div>
-      <div className="float-card float-split">
-        <span className="preview-tile purple">
-          <Split size={19} />
-        </span>
-        <div>
-          <b>Dinner split</b>
-          <span>₹120 per person</span>
-        </div>
-      </div>
-    </div>
+    </figure>
   )
 }
 
@@ -408,20 +344,20 @@ export function Landing() {
                   <em>Not friendships.</em>
                 </h1>,
                 <p>
-                  Share expenses, track who owes what, and settle directly through UPI. Spend less
-                  time calculating and more time with your friends.
+                  For hostel dinners, flatmate groceries, and every “I’ll pay you later.” Split the
+                  bill and settle directly through UPI.
                 </p>,
                 <div className="hero-actions">
                   <motion.div whileTap={reduced ? undefined : { scale: 0.97 }}>
                     <Button asChild>
-                      <Link to="/register">
-                        Get started free <ArrowRight size={17} />
+                      <Link to="/demo">
+                        Try the app demo <ArrowRight size={17} />
                       </Link>
                     </Button>
                   </motion.div>
                   <Button asChild variant="outline">
-                    <a href="#how-it-works">
-                      See how it works <ArrowDown size={16} />
+                    <a href="#demo">
+                      Try the calculator <ArrowDown size={16} />
                     </a>
                   </Button>
                 </div>,

@@ -1,19 +1,136 @@
-export interface PushSubscriptionStore {
-  save(subscription: PushSubscriptionJSON): Promise<void>
-  remove(endpoint: string): Promise<void>
+import { supabase } from '../lib/supabase'
+
+const publicKey = import.meta.env.VITE_WEB_PUSH_PUBLIC_KEY?.trim()
+const registrationError =
+  'Install or open SplitMate on its secure preview or production URL, then try again.'
+
+export function hasPushBackend() {
+  return Boolean(supabase && publicKey)
+}
+
+export function pushPermission() {
+  return 'Notification' in window && 'serviceWorker' in navigator
+    ? Notification.permission
+    : 'unsupported'
+}
+
+export function decodeVapidPublicKey(value: string) {
+  if (!/^[\w-]{87}$/.test(value)) throw new Error('Web Push is not configured correctly.')
+  const bytes = Uint8Array.from(atob(value.replaceAll('-', '+').replaceAll('_', '/') + '='), (c) =>
+    c.charCodeAt(0),
+  )
+  if (bytes.length !== 65 || bytes[0] !== 4)
+    throw new Error('Web Push is not configured correctly.')
+  return bytes
+}
+
+async function registration() {
+  if (!('serviceWorker' in navigator)) throw new Error(registrationError)
+  const worker = await navigator.serviceWorker.getRegistration()
+  if (!worker?.active) throw new Error(registrationError)
+  return worker
 }
 
 export async function requestPushPermission() {
-  if (!('Notification' in window) || !('serviceWorker' in navigator) || !('PushManager' in window))
-    throw new Error('This browser does not support Web Push.')
-  return Notification.requestPermission()
+  if (pushPermission() === 'unsupported')
+    throw new Error('Notifications are not available in this browser.')
+  return Notification.permission === 'granted' ? 'granted' : Notification.requestPermission()
 }
 
-export async function removePushSubscription(store?: PushSubscriptionStore) {
+export async function isPushSubscribed() {
+  if (!hasPushBackend() || !supabase || !('serviceWorker' in navigator)) return false
+  const worker = await navigator.serviceWorker.getRegistration()
+  const subscription = await worker?.pushManager?.getSubscription()
+  if (!subscription) return false
+  const { data, error } = await supabase.rpc('splitmate_push_registered', {
+    p_endpoint: subscription.endpoint,
+  })
+  if (error) throw new Error('Could not check the device opt-in. Try again.')
+  return data === true
+}
+
+export async function enablePush() {
+  if (!supabase || !publicKey || !('PushManager' in window))
+    throw new Error('Remote Web Push is not available for this browser or build.')
+  // Keep permission request directly in the click gesture for mobile Safari.
+  const permission = await requestPushPermission()
+  if (permission !== 'granted')
+    throw new Error('Allow notifications in your browser settings first.')
+  const key = decodeVapidPublicKey(publicKey)
+  const worker = await registration()
+  const existing = await worker.pushManager.getSubscription()
+  const existingKey = existing?.options.applicationServerKey
+  const matching =
+    existingKey &&
+    new Uint8Array(existingKey).every((byte, i) => byte === key[i]) &&
+    existingKey.byteLength === key.byteLength
+  if (existing && !matching) {
+    await removePushSubscription()
+  }
+  const reused = matching ? existing : null
+  const subscription =
+    reused ??
+    (await worker.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: key,
+    }))
+  try {
+    const { endpoint, keys } = subscription.toJSON()
+    if (!endpoint || !keys?.p256dh || !keys.auth) throw new Error('Invalid subscription.')
+    const { error } = await supabase.rpc('splitmate_push_register', {
+      p_endpoint: endpoint,
+      p_p256dh: keys.p256dh,
+      p_auth: keys.auth,
+    })
+    if (error) throw error
+  } catch (error) {
+    if (!reused) await subscription.unsubscribe().catch(() => false)
+    if (typeof error === 'object' && error && 'code' in error && error.code === '23514')
+      throw new Error('This browser uses a push delivery service SplitMate does not support.', {
+        cause: error,
+      })
+    throw new Error('Could not enable automatic reminders for this device. Try again.', {
+      cause: error,
+    })
+  }
+}
+
+export async function removePushSubscription() {
   if (!('serviceWorker' in navigator)) return
   const worker = await navigator.serviceWorker.getRegistration()
-  const subscription = await worker?.pushManager.getSubscription()
+  const subscription = await worker?.pushManager?.getSubscription()
   if (!subscription) return
-  await store?.remove(subscription.endpoint)
-  await subscription.unsubscribe()
+  try {
+    if (supabase && publicKey) {
+      const { error } = await supabase.rpc('splitmate_push_unregister', {
+        p_endpoint: subscription.endpoint,
+      })
+      if (error) throw error
+    }
+  } catch {
+    // Revoking the provider endpoint also stops delivery while offline.
+    if (await subscription.unsubscribe().catch(() => false)) return
+    throw new Error('Could not disable this device. Try again or revoke browser permission.')
+  }
+  await subscription.unsubscribe().catch(() => false)
+}
+
+export async function showLocalTestNotification() {
+  if ((await requestPushPermission()) !== 'granted')
+    throw new Error('Browser notification permission was not granted.')
+  const worker = await registration()
+  const active = worker.active
+  if (!active) throw new Error(registrationError)
+  const channel = new MessageChannel()
+  await new Promise<void>((resolve, reject) => {
+    const timer = window.setTimeout(() => finish(false), 4000)
+    function finish(ok: boolean) {
+      window.clearTimeout(timer)
+      channel.port1.close()
+      if (ok) resolve()
+      else reject(new Error('The notification worker is not ready. Reload and try again.'))
+    }
+    channel.port1.onmessage = (event) => finish(event.data?.ok === true)
+    active.postMessage({ type: 'SPLITMATE_LOCAL_PUSH_TEST' }, [channel.port2])
+  })
 }

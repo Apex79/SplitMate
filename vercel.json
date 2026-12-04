@@ -1,7 +1,7 @@
 {
   "rewrites": [
     {
-      "source": "/((?!assets/|sw\\.js|workbox-|manifest\\.webmanifest|icon).*)",
+      "source": "/((?!assets/|sw\\.js|push-notifications\\.js|workbox-|manifest\\.webmanifest|icon).*)",
       "destination": "/index.html"
     }
   ]

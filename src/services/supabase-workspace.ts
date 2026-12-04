@@ -1,12 +1,56 @@
-import type { WorkspaceService } from './workspace'
+import { supabase } from '../lib/supabase'
+import type { Workspace, WorkspaceService } from './workspace'
 
-const unavailable =
-  'Shared expense data will be available after the approved Supabase tables, policies and transaction functions are connected.'
+function client() {
+  if (!supabase) throw new Error('The shared workspace is not configured for this build.')
+  return supabase
+}
+
+function readable(error: { code?: string; message: string }) {
+  if (error.code === 'PGRST202' || error.code === '42883')
+    return new Error('Shared workspace setup is not installed. You can still try the demo.')
+  return new Error(error.message)
+}
+
 export const productionService: WorkspaceService = {
   async read() {
-    throw new Error(unavailable)
+    const { data, error } = await client().rpc('splitmate_workspace_read')
+    if (error) throw readable(error)
+    return data as Workspace
   },
-  async mutate() {
-    throw new Error(unavailable)
+  async mutate(command) {
+    const database = client()
+    if (command.type === 'readNotification') return {}
+    if (command.type === 'saveProfile')
+      throw new Error('Save shared profile settings from the Profile page.')
+    if (command.type === 'updateSettlement' && command.proof)
+      throw new Error('Private payment-proof storage is not enabled for live groups yet.')
+
+    const result =
+      command.type === 'saveExpense'
+        ? await database.rpc('splitmate_workspace_save_expense', {
+            p_request: command.requestId,
+            p_data: command.data,
+          })
+        : command.type === 'updateSettlement'
+          ? await database.rpc('splitmate_workspace_settlement', {
+              p_id: command.id,
+              p_status: command.status,
+              p_reason: command.reason ?? null,
+            })
+          : command.type === 'cancelExpense'
+            ? await database.rpc('splitmate_workspace_cancel', { p_id: command.id })
+            : await database.rpc('splitmate_workspace_group', {
+                p_action: command.type,
+                p_id: 'id' in command ? (command.id ?? null) : null,
+                p_data:
+                  'data' in command
+                    ? command.data
+                    : command.type === 'joinGroup'
+                      ? { code: command.code }
+                      : {},
+              })
+    if (result.error) throw readable(result.error)
+    return (result.data ?? {}) as { id?: string }
   },
 }

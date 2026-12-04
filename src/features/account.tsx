@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Bell, BellOff, LogOut, Smartphone } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useForm } from 'react-hook-form'
@@ -11,7 +11,14 @@ import { supabase } from '../lib/supabase'
 import { ThemeControl } from '../lib/theme'
 import { useBase, useWorkspaceMutation, WorkspaceData } from '../lib/workspace'
 import { readImage } from '../services/storage'
-import { requestPushPermission, removePushSubscription } from '../services/push'
+import {
+  enablePush,
+  hasPushBackend,
+  isPushSubscribed,
+  pushPermission,
+  removePushSubscription,
+  showLocalTestNotification,
+} from '../services/push'
 import type { Profile as ProfileData } from '../services/workspace'
 import { upiPattern } from '../utils/money'
 
@@ -189,7 +196,7 @@ export function Settings() {
         ) : (
           <Preferences demo={false} profile={sessionProfile} />
         )}
-        <PushSettings />
+        <PushSettings demo={base === '/demo'} />
         <section className="panel form-panel">
           <h2>Install SplitMate</h2>
           <p className="muted">
@@ -240,65 +247,106 @@ function Preferences({ profile, demo }: { profile: ProfileData; demo: boolean })
           disabled={saving}
           onChange={(event) => void update('reminders', event.target.checked)}
         />{' '}
-        Payment reminders
+        In-app payment reminders
       </label>
-      <p className="muted">Background reminders require the notification backend.</p>
+      <p className="muted">
+        This preference is separate from automatic reminders sent to a device you opt in below.
+      </p>
     </section>
   )
 }
 
-function PushSettings() {
-  const [permission, setPermission] = useState(() =>
-    'Notification' in window ? Notification.permission : 'unsupported',
-  )
+function PushSettings({ demo }: { demo: boolean }) {
+  const [permission, setPermission] = useState(pushPermission)
+  const [enabled, setEnabled] = useState(false)
   const [working, setWorking] = useState(false)
+  const [status, setStatus] = useState('')
+  const remoteAvailable = !demo && hasPushBackend()
+
+  useEffect(() => {
+    if (!remoteAvailable) return
+    let active = true
+    void isPushSubscribed()
+      .then((subscribed) => {
+        if (active) setEnabled(subscribed)
+      })
+      .catch(() => {
+        if (active) setStatus('Device status could not be checked.')
+      })
+    return () => {
+      active = false
+    }
+  }, [remoteAvailable])
+
+  async function change(action: 'enable' | 'disable' | 'test') {
+    setWorking(true)
+    setStatus('')
+    try {
+      if (action === 'enable') {
+        await enablePush()
+        setEnabled(true)
+        setStatus('Automatic reminders are on for this device.')
+      } else if (action === 'disable') {
+        await removePushSubscription()
+        setEnabled(false)
+        setStatus('Automatic reminders are off for this device.')
+      } else {
+        await showLocalTestNotification()
+        setStatus('Local test shown. No remote push was sent.')
+      }
+    } catch (error) {
+      setStatus((error as Error).message)
+    } finally {
+      setPermission(pushPermission())
+      setWorking(false)
+    }
+  }
+
   return (
     <section className="panel form-panel">
       <h2>Push notifications</h2>
       <p className="muted">
-        Get payment and reminder alerts on this device once background delivery is available.
-        Allowing browser permission alone does not subscribe this device.
+        {demo
+          ? 'This preview can show a local test on your device. Demo expenses never send remote reminders.'
+          : 'Opt in on each device to get a reminder for an unpaid share, even when SplitMate is closed. Awaiting or confirmed payments are skipped.'}
       </p>
+      {!demo && !remoteAvailable && (
+        <p className="muted">Automatic delivery is not configured for this build.</p>
+      )}
       <p role="status">
         Browser permission: <strong>{permission}</strong>
+        {remoteAvailable && (
+          <>
+            {' '}
+            · Device reminders: <strong>{enabled ? 'on' : 'off'}</strong>
+          </>
+        )}
       </p>
       <div className="action-row">
+        {remoteAvailable && (
+          <Button
+            variant="outline"
+            disabled={
+              working || permission === 'unsupported' || (!enabled && permission === 'denied')
+            }
+            onClick={() => void change(enabled ? 'disable' : 'enable')}
+          >
+            {enabled ? <BellOff size={16} /> : <Bell size={16} />}
+            {enabled ? 'Turn off on this device' : 'Enable automatic reminders'}
+          </Button>
+        )}
         <Button
           variant="outline"
-          disabled={working || permission === 'unsupported' || permission === 'granted'}
-          onClick={async () => {
-            setWorking(true)
-            try {
-              setPermission(await requestPushPermission())
-            } catch (error) {
-              toast.error((error as Error).message)
-            } finally {
-              setWorking(false)
-            }
-          }}
+          disabled={working || permission === 'unsupported' || permission === 'denied'}
+          onClick={() => void change('test')}
         >
-          <Bell size={16} /> Allow browser permission
-        </Button>
-        <Button
-          variant="outline"
-          disabled={working || permission === 'unsupported'}
-          onClick={async () => {
-            setWorking(true)
-            try {
-              await removePushSubscription()
-              toast.info(
-                'No active subscription on this device. You can change browser permission in site settings.',
-              )
-            } catch (error) {
-              toast.error((error as Error).message)
-            } finally {
-              setWorking(false)
-            }
-          }}
-        >
-          <BellOff size={16} /> Disable subscription
+          <Bell size={16} /> Show local test notification
         </Button>
       </div>
+      {status && <p role="status">{status}</p>}
+      <p className="muted">
+        On iPhone, add SplitMate to your Home Screen and open it there to enable notifications.
+      </p>
     </section>
   )
 }
@@ -328,9 +376,14 @@ function AccountLinks({ demo }: { demo: boolean }) {
           <Button
             variant="outline"
             onClick={async () => {
-              const result = await supabase?.auth.signOut()
-              if (result?.error) toast.error(result.error.message)
-              else navigate('/', { replace: true })
+              try {
+                await removePushSubscription()
+                const result = await supabase?.auth.signOut()
+                if (result?.error) throw result.error
+                navigate('/', { replace: true })
+              } catch (error) {
+                toast.error((error as Error).message)
+              }
             }}
           >
             <LogOut size={16} /> Log out

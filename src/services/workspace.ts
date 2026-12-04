@@ -34,6 +34,7 @@ export type Expense = {
   shares: Record<string, number>
   upi?: string
   qr?: string
+  bill?: string
   cancelled?: boolean
 }
 export type Status = 'pending' | 'awaiting' | 'confirmed' | 'rejected'

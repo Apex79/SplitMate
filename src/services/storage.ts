@@ -30,3 +30,37 @@ export async function readImage(
     reader.readAsDataURL(file)
   })
 }
+
+/** Narrow to supported raster files; do not render SVG, HTML or arbitrary external URLs. */
+export function isAttachmentImage(value: string) {
+  const match = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+={0,2})$/.exec(value)
+  if (!match || match[2].length > Math.ceil(maximumBytes / 3) * 4) return false
+  try {
+    const encoded = match[2]
+    if (encoded.length % 4 !== 0) return false
+    const last = encoded.endsWith('==') ? 2 : encoded.endsWith('=') ? 1 : 0
+    if ((encoded.length / 4) * 3 - last > maximumBytes) return false
+    const content = atob(encoded.slice(0, 16))
+    if (match[1] === 'image/png') return content.startsWith('\x89PNG\r\n\x1a\n')
+    if (match[1] === 'image/jpeg') return content.startsWith('\xff\xd8\xff')
+    return content.startsWith('RIFF') && content.slice(8, 12) === 'WEBP'
+  } catch {
+    return false
+  }
+}
+
+export async function readAttachment(file: File, onProgress?: (percent: number) => void) {
+  const value = await readImage(file, onProgress)
+  if (!isAttachmentImage(value))
+    throw new Error('That file is not a supported image. Choose a JPEG, PNG or WebP.')
+  const image = new Image()
+  image.src = value
+  if (typeof image.decode === 'function') {
+    try {
+      await image.decode()
+    } catch {
+      throw new Error('That image could not be opened. Choose a different file.')
+    }
+  }
+  return value
+}

@@ -1,4 +1,4 @@
-import { ArrowRight, ArrowDownLeft, ArrowUpRight, Link2, Plus, Users, Wallet } from 'lucide-react'
+import { ArrowRight, ArrowDownLeft, ArrowUpRight, Link2, Plus, Users } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { Button, Empty, PageHead } from '../components/ui'
 import { DateText, GroupTile, PaymentRow } from '../components/workspace-ui'
@@ -9,10 +9,7 @@ import { currency } from '../utils/money'
 export function Dashboard() {
   return (
     <>
-      <PageHead
-        title="Overview"
-        detail="Track what you owe, what’s coming in, and what needs your attention."
-      />
+      <PageHead title="Overview" detail="The quickest way to see what needs settling." />
       <WorkspaceData>{(state) => <Overview state={state} />}</WorkspaceData>
     </>
   )
@@ -31,30 +28,32 @@ function Overview({ state }: { state: Workspace }) {
   const groups = state.groups.filter((group) => group.members.includes(state.profile.id))
   return (
     <div className="dashboard-content">
-      <div className="balance-grid">
-        <div className="net-card">
+      <section className="account-balance" aria-label="Your balance">
+        <div className="balance-feature">
           <span>
-            <Wallet size={16} /> Overall net balance
+            <ArrowUpRight size={18} aria-hidden="true" /> You owe
           </span>
-          <strong className={`money ${net < 0 ? 'net-negative' : ''}`}>
-            {net > 0 && '+'}
-            {currency(net)}
-          </strong>
-          <small>Outstanding receivables minus payables</small>
-        </div>
-        <div className="panel metric">
+          <strong className="money">{currency(totals.payable)}</strong>
           <span>
-            <ArrowDownLeft size={17} /> To receive
+            {outgoing.length === 1 ? '1 open payment' : `${outgoing.length} open payments`}
           </span>
-          <strong className="positive money">{currency(totals.receivable)}</strong>
         </div>
-        <div className="panel metric">
-          <span>
-            <ArrowUpRight size={17} /> You owe
-          </span>
-          <strong className="negative money">{currency(totals.payable)}</strong>
-        </div>
-      </div>
+        <dl className="balance-readouts">
+          <div>
+            <dt>
+              <ArrowDownLeft size={16} aria-hidden="true" /> To receive
+            </dt>
+            <dd className="money">{currency(totals.receivable)}</dd>
+          </div>
+          <div>
+            <dt>Overall net balance</dt>
+            <dd className="money">
+              {net > 0 && '+'}
+              {currency(net)}
+            </dd>
+          </div>
+        </dl>
+      </section>
       <div className="action-row quick-actions">
         <Button asChild>
           <Link to={`${base}/expenses/new`}>
@@ -66,13 +65,13 @@ function Overview({ state }: { state: Workspace }) {
             <Users size={17} /> Create group
           </Link>
         </Button>
-        <Button asChild variant="outline">
+        <Button asChild variant="ghost">
           <Link to={`${base}/groups?action=join`}>
             <Link2 size={17} /> Join group
           </Link>
         </Button>
       </div>
-      <div className="dashboard-grid">
+      <div className="dashboard-grid personal-ledger">
         <section>
           <h2>Pending payments</h2>
           {outgoing.length ? (
