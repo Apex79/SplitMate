@@ -59,7 +59,7 @@ are added separately. Live activity and the in-app notification feed are not par
 Only perform these setup steps against a project and HTTPS deployment you control and are authorized
 to change. No remote delivery is enabled by an ordinary preview build.
 
-1. Configure Supabase Auth and apply the two migrations to a fresh test project (review them before
+1. Configure Supabase Auth and apply the migrations to a fresh test project (review them before
    using a live project). Check that PostgREST refreshes its public function schema.
 2. Generate a Web Push VAPID key pair with the pinned `web-push` tool. Put **only the public key**
    in the site's `VITE_WEB_PUSH_PUBLIC_KEY` build variable, alongside the existing public Supabase
@@ -82,6 +82,36 @@ to change. No remote delivery is enabled by an ordinary preview build.
    it from there before requesting permission. For Android, test a current Chrome version. Only
    test accounts and devices should be used in staging; the preview URL by itself cannot demonstrate
    a remote push.
+
+Live receipt images: apply the private bill storage migration before deploying the web app.
+The original bill can be a validated JPEG, PNG or WebP image up to 6 MB. The upload is scoped to
+the expense creator; viewing an attached bill requires current group membership and selection
+for that expense (or ownership of the expense). New and replacement files use distinct paths.
+The app removes replaced receipts and attempts to clean up uploads after a confirmed failed save.
+Never remove Storage files with direct SQL; use the Storage API. On staging, check with the
+creator, a selected participant, and a non-selected member before releasing. Live payment proof
+and custom receiving QR images are not enabled. The built-in UPI QR does not need an image upload.
+
+New-expense alerts: after a live expense is created, the database queues one alert per opted-in
+device for the selected participants other than the creator. Edits, duplicate saves and demo
+expenses do not queue alerts. The server asks the worker to process the queue after commit, and the
+existing 15-minute job is the fallback. The lock screen shows no names, amounts or group details.
+Tap the alert to open the expense in the authenticated app. For a rollout on an existing project,
+deploy the updated service worker and backwards-compatible Edge Function before applying the queue
+migration. No existing expenses are backfilled.
+
+Test with two separate accounts in a test group. Enable automatic reminders on the recipient's
+phone, close SplitMate, and add a new expense that includes the recipient from the other account.
+Check that the recipient sees one new-expense alert and an unselected account sees none.
+Run `node scripts/test-expense-notifications.mjs` to exercise the worker routing and service worker
+using simulated devices and requests. This does not prove a phone received a real push.
+
+Payment review alerts: when a sender marks a payment as paid, only the receiver’s opted-in
+devices receive a prompt to review it. Tapping opens the specific incoming payment; it does not
+confirm it. The sender is not notified of the submission or the later confirmation. A new review
+push may be sent if a rejected payment is submitted again. The lock-screen message does not
+display payer names or amounts. Run `node scripts/test-payment-review-push.mjs` with the same
+`PGLITE_MODULE` setup as the database tests to check recipient selection and deduplication.
 
 Reminder behavior: once a share is overdue 24 hours from creation, the scheduler can make one
 delivery attempt per opted-in device. Awaiting-confirmation, confirmed and cancelled shares are

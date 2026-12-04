@@ -308,7 +308,7 @@ function PushSettings({ demo }: { demo: boolean }) {
       <p className="muted">
         {demo
           ? 'This preview can show a local test on your device. Demo expenses never send remote reminders.'
-          : 'Opt in on each device to get a reminder for an unpaid share, even when SplitMate is closed. Awaiting or confirmed payments are skipped.'}
+          : 'Opt in on each device for new-expense alerts, requests to review incoming payments, and overdue reminders, even when SplitMate is closed. Payments awaiting review or already confirmed won’t get overdue reminders.'}
       </p>
       {!demo && !remoteAvailable && (
         <p className="muted">Automatic delivery is not configured for this build.</p>

@@ -273,6 +273,7 @@ function ExpenseForm({
           <section className="panel form-panel">
             <AttachmentInput
               kind="bill"
+              liveBill={base === '/app'}
               value={bill}
               onChange={setBill}
               onBusy={setReadingBill}
@@ -377,7 +378,7 @@ function ExpenseForm({
                   Default UPI ID{state.profile.upi && ` · ${state.profile.upi}`}
                 </option>
                 <option value="alternate">Alternative UPI ID</option>
-                <option value="qr">Custom receiving QR</option>
+                {base === '/demo' && <option value="qr">Custom receiving QR</option>}
               </select>
             </Field>
             {receiving === 'alternate' && (
@@ -444,7 +445,7 @@ function ExpenseForm({
         description={review?.name ?? 'Review the amount and contributions.'}
       >
         {review && <ExpenseSummary total={review.amount} shares={review.shares} state={state} />}
-        <AttachmentView kind="bill" value={review?.bill} />
+        <AttachmentView kind="bill" value={review?.bill} liveBill={base === '/app'} />
         {error && <ErrorState message={error} />}
         <div className="action-row">
           <Button variant="outline" disabled={mutation.isPending} onClick={() => setReview(null)}>
@@ -578,7 +579,7 @@ function ExpenseView({
           <p>
             Paid by <strong>{payer.name}</strong>
           </p>
-          <AttachmentView kind="bill" value={expense.bill} />
+          <AttachmentView kind="bill" value={expense.bill} liveBill={base === '/app'} />
           {expense.cancelled ? (
             <p className="negative">Expense cancelled</p>
           ) : (

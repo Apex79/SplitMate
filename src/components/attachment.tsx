@@ -1,7 +1,46 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Receipt, Upload } from 'lucide-react'
-import { readAttachment, isAttachmentImage } from '../services/storage'
+import { readAttachment, isAttachmentImage, liveBillMaximumBytes } from '../services/storage'
+import { billStoragePath, loadExpenseBill } from '../services/bill-storage'
 import { Button, ErrorState, Field } from './ui'
+
+function useAttachmentPreview(kind: 'bill' | 'proof', value?: string, liveBill = false) {
+  const remote = kind === 'bill' && billStoragePath(value) ? value : undefined
+  const [result, setResult] = useState<{ reference: string; image?: string; error?: string }>()
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    if (!remote) return
+    const controller = new AbortController()
+    void loadExpenseBill(remote, controller.signal).then(
+      (image) => {
+        if (!controller.signal.aborted) setResult({ reference: remote, image })
+      },
+      (error: Error) => {
+        if (!controller.signal.aborted) setResult({ reference: remote, error: error.message })
+      },
+    )
+    return () => controller.abort()
+  }, [remote, attempt])
+  if (remote) {
+    const matched = result?.reference === remote ? result : undefined
+    return {
+      image: matched?.image,
+      error: matched?.error,
+      loading: !matched,
+      retry: () => {
+        setResult(undefined)
+        setAttempt((previous) => previous + 1)
+      },
+    }
+  }
+  return {
+    image:
+      value && isAttachmentImage(value, liveBill ? liveBillMaximumBytes : undefined)
+        ? value
+        : undefined,
+    loading: false,
+  }
+}
 
 export function AttachmentInput({
   kind,
@@ -9,16 +48,19 @@ export function AttachmentInput({
   onChange,
   onBusy,
   disabled,
+  liveBill = false,
 }: {
   kind: 'bill' | 'proof'
   value?: string
   onChange: (value?: string) => void
   onBusy: (busy: boolean) => void
   disabled?: boolean
+  liveBill?: boolean
 }) {
   const [progress, setProgress] = useState<number | null>(null)
   const [error, setError] = useState('')
   const bill = kind === 'bill'
+  const preview = useAttachmentPreview(kind, value, liveBill)
   return (
     <div className="proof-input">
       <h3>
@@ -26,9 +68,12 @@ export function AttachmentInput({
       </h3>
       <p className="muted">
         {bill
-          ? 'Attach the bill for this expense so group members can see what was split.'
+          ? 'Attach the original receipt so the people selected for this expense can review it.'
           : 'Attach a screenshot of your payment for the receiver to review.'}{' '}
-        JPEG, PNG or WebP, up to 1 MB. In the demo, use sample images only.
+        JPEG, PNG or WebP, up to{' '}
+        {liveBill
+          ? '6 MB. Avoid receipts that show sensitive details.'
+          : '1 MB. In the demo, use sample images only.'}
       </p>
       <Field
         label={
@@ -53,7 +98,13 @@ export function AttachmentInput({
             setProgress(0)
             onBusy(true)
             try {
-              onChange(await readAttachment(file, setProgress))
+              onChange(
+                await readAttachment(
+                  file,
+                  setProgress,
+                  liveBill ? liveBillMaximumBytes : undefined,
+                ),
+              )
             } catch (issue) {
               setError((issue as Error).message)
             } finally {
@@ -71,9 +122,17 @@ export function AttachmentInput({
         />
       )}
       {error && <ErrorState message={error} />}
-      {value && isAttachmentImage(value) && (
+      {preview.error && <ErrorState message={preview.error} retry={preview.retry} />}
+      {value && (
         <div className="image-edit">
-          <img src={value} alt={bill ? 'Bill image preview' : 'Screenshot preview'} />
+          {preview.image && (
+            <img src={preview.image} alt={bill ? 'Bill image preview' : 'Screenshot preview'} />
+          )}
+          {preview.loading && (
+            <p role="status" className="muted">
+              Loading receipt…
+            </p>
+          )}
           <Button
             type="button"
             variant="ghost"
@@ -91,15 +150,35 @@ export function AttachmentInput({
   )
 }
 
-export function AttachmentView({ kind, value }: { kind: 'bill' | 'proof'; value?: string }) {
-  if (!value || !isAttachmentImage(value)) return null
+export function AttachmentView({
+  kind,
+  value,
+  liveBill = false,
+}: {
+  kind: 'bill' | 'proof'
+  value?: string
+  liveBill?: boolean
+}) {
+  const preview = useAttachmentPreview(kind, value, liveBill)
+  if (!preview.image && !preview.loading && !preview.error) return null
   const bill = kind === 'bill'
   return (
     <div className="proof-view">
       <h3>
         {bill && <Receipt size={17} />} {bill ? 'Original bill' : 'Submitted payment proof'}
       </h3>
-      <img src={value} alt={bill ? 'Original expense bill' : 'Submitted payment screenshot'} />
+      {preview.image && (
+        <img
+          src={preview.image}
+          alt={bill ? 'Original expense bill' : 'Submitted payment screenshot'}
+        />
+      )}
+      {preview.loading && (
+        <p role="status" className="muted">
+          Loading receipt…
+        </p>
+      )}
+      {preview.error && <ErrorState message={preview.error} retry={preview.retry} />}
     </div>
   )
 }

@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase'
+import { removeUnattachedExpenseBill, uploadExpenseBill } from './bill-storage'
 import type { Workspace, WorkspaceService } from './workspace'
 
 function client() {
@@ -26,30 +27,50 @@ export const productionService: WorkspaceService = {
     if (command.type === 'updateSettlement' && command.proof)
       throw new Error('Private payment-proof storage is not enabled for live groups yet.')
 
+    if (command.type === 'saveExpense') {
+      const bill = command.data.bill
+        ? await uploadExpenseBill(
+            command.data.bill,
+            command.data.id ?? command.requestId,
+            command.requestId,
+          )
+        : null
+      const result = await database.rpc('splitmate_workspace_save_expense', {
+        p_request: command.requestId,
+        p_data: { ...command.data, bill },
+      })
+      if (result.error) {
+        // A definitive application rejection can release a staged file. Do not delete
+        // after an uncertain network failure, since the save may already have committed.
+        if (bill && bill !== command.data.bill && /^(22|23|42|P0001)/.test(result.error.code))
+          await removeUnattachedExpenseBill(bill).catch(() => undefined)
+        throw readable(result.error)
+      }
+      const saved = (result.data ?? {}) as { id?: string; previousBill?: string }
+      if (saved.previousBill)
+        await removeUnattachedExpenseBill(saved.previousBill).catch(() => undefined)
+      return { id: saved.id }
+    }
+
     const result =
-      command.type === 'saveExpense'
-        ? await database.rpc('splitmate_workspace_save_expense', {
-            p_request: command.requestId,
-            p_data: command.data,
+      command.type === 'updateSettlement'
+        ? await database.rpc('splitmate_workspace_settlement', {
+            p_id: command.id,
+            p_status: command.status,
+            p_reason: command.reason ?? null,
           })
-        : command.type === 'updateSettlement'
-          ? await database.rpc('splitmate_workspace_settlement', {
-              p_id: command.id,
-              p_status: command.status,
-              p_reason: command.reason ?? null,
+        : command.type === 'cancelExpense'
+          ? await database.rpc('splitmate_workspace_cancel', { p_id: command.id })
+          : await database.rpc('splitmate_workspace_group', {
+              p_action: command.type,
+              p_id: 'id' in command ? (command.id ?? null) : null,
+              p_data:
+                'data' in command
+                  ? command.data
+                  : command.type === 'joinGroup'
+                    ? { code: command.code }
+                    : {},
             })
-          : command.type === 'cancelExpense'
-            ? await database.rpc('splitmate_workspace_cancel', { p_id: command.id })
-            : await database.rpc('splitmate_workspace_group', {
-                p_action: command.type,
-                p_id: 'id' in command ? (command.id ?? null) : null,
-                p_data:
-                  'data' in command
-                    ? command.data
-                    : command.type === 'joinGroup'
-                      ? { code: command.code }
-                      : {},
-              })
     if (result.error) throw readable(result.error)
     return (result.data ?? {}) as { id?: string }
   },

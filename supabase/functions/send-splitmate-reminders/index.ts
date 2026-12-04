@@ -2,7 +2,6 @@ import { createClient } from 'npm:@supabase/supabase-js@2.119.2'
 import webPush from 'npm:web-push@3.6.7'
 import { isPermittedPushEndpoint } from './endpoint.ts'
 
-const payload = JSON.stringify({ type: 'unpaid-share' })
 const encoder = new TextEncoder()
 
 async function equalSecret(left: string, right: string) {
@@ -18,6 +17,24 @@ async function equalSecret(left: string, right: string) {
 
 type Claim = { id: string }
 type Device = { endpoint: string; p256dh: string; auth_key: string; endpoint_hash: string }
+type ExpenseJob = Device & { id: string; expense_id: string }
+type PaymentReviewJob = Device & { id: string; payment_id: string }
+type Outcome = 'accepted' | 'skipped' | 'gone' | 'failed'
+
+async function deliver(device: Device, payload: object): Promise<Outcome> {
+  if (!isPermittedPushEndpoint(device.endpoint)) return 'skipped'
+  try {
+    await webPush.sendNotification(
+      { endpoint: device.endpoint, keys: { p256dh: device.p256dh, auth: device.auth_key } },
+      JSON.stringify(payload),
+      { TTL: 900, urgency: 'normal', timeout: 5000 },
+    )
+    return 'accepted'
+  } catch (error) {
+    const code = error instanceof Error && 'statusCode' in error ? error.statusCode : undefined
+    return code === 404 || code === 410 ? 'gone' : 'failed'
+  }
+}
 
 Deno.serve(async (request: Request) => {
   const secret = Deno.env.get('SPLITMATE_SCHEDULER_SECRET')
@@ -47,50 +64,103 @@ Deno.serve(async (request: Request) => {
   const database = createClient(url, serviceKey, {
     auth: { autoRefreshToken: false, persistSession: false },
   })
-  const claim = await database.rpc('splitmate_push_claim', { p_limit: 25 })
-  if (claim.error) return new Response('Could not claim reminders', { status: 500 })
+  let event: 'expense-created' | 'payment-submitted' | undefined
+  try {
+    const options = await request.json()
+    if (options?.event === 'expense-created' || options?.event === 'payment-submitted')
+      event = options.event
+  } catch {
+    // An empty request still runs the recurring scheduler jobs.
+  }
 
-  const claims = (claim.data ?? []) as Claim[]
   const counts = { accepted: 0, skipped: 0, gone: 0, failed: 0, databaseErrors: 0 }
-  async function send(id: string) {
-    const started = await database.rpc('splitmate_push_start', { p_id: id })
-    if (started.error) {
-      counts.databaseErrors++
-      return
-    }
-    const device = (started.data as Device[] | null)?.[0]
-    if (!device) {
-      counts.skipped++
-      return
-    }
-    let outcome: 'accepted' | 'skipped' | 'gone' | 'failed' = 'skipped'
-    if (isPermittedPushEndpoint(device.endpoint)) {
-      try {
-        await webPush.sendNotification(
-          { endpoint: device.endpoint, keys: { p256dh: device.p256dh, auth: device.auth_key } },
-          payload,
-          { TTL: 900, urgency: 'normal', timeout: 5000 },
-        )
-        outcome = 'accepted'
-      } catch (error) {
-        const code = error instanceof Error && 'statusCode' in error ? error.statusCode : undefined
-        outcome = code === 404 || code === 410 ? 'gone' : 'failed'
+  const jobs: Array<() => Promise<void>> = []
+  const migrationAbsent = (code: string) => ['PGRST202', '42883'].includes(code)
+
+  if (!event || event === 'payment-submitted') {
+    const reviews = await database.rpc('splitmate_payment_review_push_claim', {
+      p_limit: event ? 40 : 15,
+    })
+    if (reviews.error) {
+      if (event || !migrationAbsent(reviews.error.code)) counts.databaseErrors++
+    } else {
+      for (const payment of (reviews.data ?? []) as PaymentReviewJob[]) {
+        jobs.push(async () => {
+          const outcome = await deliver(payment, {
+            type: 'payment-submitted',
+            paymentId: payment.payment_id,
+          })
+          counts[outcome]++
+          const finished = await database.rpc('splitmate_payment_review_push_finish', {
+            p_id: payment.id,
+            p_result: outcome,
+            p_endpoint_hash: payment.endpoint_hash,
+          })
+          if (finished.error) counts.databaseErrors++
+        })
       }
     }
-    counts[outcome]++
-    const finished = await database.rpc('splitmate_push_finish', {
-      p_id: id,
-      p_result: outcome,
-      p_endpoint_hash: device.endpoint_hash,
-    })
-    if (finished.error) counts.databaseErrors++
   }
-  // Limit concurrency and finish before Edge wall-clock limits; do not log endpoint URLs or crypto material.
-  for (let i = 0; i < claims.length; i += 5) {
-    await Promise.all(claims.slice(i, i + 5).map(({ id }) => send(id)))
+
+  if (!event || event === 'expense-created') {
+    const expenses = await database.rpc('splitmate_expense_push_claim', {
+      p_limit: event ? 40 : 15,
+    })
+    if (expenses.error) {
+      // Keep overdue reminders working when the worker is deployed before the new migrations.
+      if (event || !migrationAbsent(expenses.error.code)) counts.databaseErrors++
+    } else {
+      for (const expense of (expenses.data ?? []) as ExpenseJob[]) {
+        jobs.push(async () => {
+          const outcome = await deliver(expense, {
+            type: 'expense-created',
+            expenseId: expense.expense_id,
+          })
+          counts[outcome]++
+          const finished = await database.rpc('splitmate_expense_push_finish', {
+            p_id: expense.id,
+            p_result: outcome,
+            p_endpoint_hash: expense.endpoint_hash,
+          })
+          if (finished.error) counts.databaseErrors++
+        })
+      }
+    }
+  }
+
+  if (!event) {
+    const claim = await database.rpc('splitmate_push_claim', { p_limit: 20 })
+    if (claim.error) counts.databaseErrors++
+    for (const { id } of (claim.data ?? []) as Claim[]) {
+      jobs.push(async () => {
+        const started = await database.rpc('splitmate_push_start', { p_id: id })
+        if (started.error) {
+          counts.databaseErrors++
+          return
+        }
+        const device = (started.data as Device[] | null)?.[0]
+        if (!device) {
+          counts.skipped++
+          return
+        }
+        const outcome = await deliver(device, { type: 'unpaid-share' })
+        counts[outcome]++
+        const finished = await database.rpc('splitmate_push_finish', {
+          p_id: id,
+          p_result: outcome,
+          p_endpoint_hash: device.endpoint_hash,
+        })
+        if (finished.error) counts.databaseErrors++
+      })
+    }
+  }
+
+  // Bound concurrency and never log endpoint URLs, users or cryptographic material.
+  for (let i = 0; i < jobs.length; i += 8) {
+    await Promise.all(jobs.slice(i, i + 8).map((run) => run()))
   }
   return Response.json(
-    { checked: claims.length, ...counts },
+    { checked: jobs.length, ...counts },
     { status: counts.databaseErrors ? 500 : 200 },
   )
 })

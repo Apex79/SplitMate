@@ -143,12 +143,16 @@ function LegalPage({ privacy = false }: { privacy?: boolean }) {
               <p>
                 The demo stores its records in your browser. Demo bill and payment images are saved
                 locally in IndexedDB and are not uploaded or shared. Clearing site data removes
-                local demo records. Shared bill and proof uploads are not supported in live groups.
+                local demo records. If you attach a bill to a live expense, Supabase stores it
+                privately. The expense creator and selected participants can open it while the
+                expense is active and they remain in the group. Payment proof images remain
+                demo-only.
               </p>
               <p>
                 If you enable reminders, SplitMate stores a browser push subscription in Supabase.
-                The browser's push service uses it to deliver reminders for overdue shares. You can
-                turn off reminders in SplitMate or block notifications in your browser.
+                The browser's push service uses it to deliver alerts for new expenses you are
+                included in, requests to review incoming payments, and reminders for overdue shares.
+                You can turn off push notifications in SplitMate or block them in your browser.
               </p>
 
               <h2>Service providers and your choices</h2>

@@ -7,21 +7,65 @@ const reminder = {
   data: { type: 'splitmate-reminder' },
 }
 
+const validEntityId = (value) =>
+  typeof value === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)
+
 self.addEventListener('push', (event) => {
-  // Do not show payload content or open its URLs. Never expose amounts or people.
-  event.waitUntil(self.registration.showNotification('SplitMate reminder', reminder))
+  let payload
+  try {
+    payload = event.data?.json()
+  } catch {
+    return
+  }
+
+  if (payload?.type === 'expense-created' && validEntityId(payload.expenseId)) {
+    event.waitUntil(
+      self.registration.showNotification('New expense in SplitMate', {
+        body: 'An expense was added to your group. Open SplitMate to review it.',
+        icon: '/icon-192.png',
+        badge: '/icon-192.png',
+        tag: `splitmate-expense-${payload.expenseId}`,
+        data: { type: 'splitmate-new-expense', expenseId: payload.expenseId },
+      }),
+    )
+  } else if (payload?.type === 'payment-submitted' && validEntityId(payload.paymentId)) {
+    event.waitUntil(
+      self.registration.showNotification('Payment needs your review', {
+        body: 'Someone marked a payment as paid. Open SplitMate to review it.',
+        icon: '/icon-192.png',
+        badge: '/icon-192.png',
+        tag: `splitmate-review-${payload.paymentId}`,
+        data: { type: 'splitmate-payment-review', paymentId: payload.paymentId },
+      }),
+    )
+  } else if (payload?.type === 'unpaid-share' || !event.data) {
+    event.waitUntil(self.registration.showNotification('SplitMate reminder', reminder))
+  }
 })
 
 self.addEventListener('notificationclick', (event) => {
   const kind = event.notification.data?.type
-  if (!['splitmate-reminder', 'splitmate-demo-test', 'splitmate-app-test'].includes(kind)) return
+  if (
+    ![
+      'splitmate-reminder',
+      'splitmate-new-expense',
+      'splitmate-payment-review',
+      'splitmate-demo-test',
+      'splitmate-app-test',
+    ].includes(kind)
+  )
+    return
   event.notification.close()
   const path =
     kind === 'splitmate-demo-test'
       ? '/demo/settings'
       : kind === 'splitmate-app-test'
         ? '/app/settings'
-        : '/app'
+        : kind === 'splitmate-new-expense' && validEntityId(event.notification.data?.expenseId)
+          ? `/app/expenses/${event.notification.data.expenseId}`
+          : kind === 'splitmate-payment-review' && validEntityId(event.notification.data?.paymentId)
+            ? `/app/payments/${event.notification.data.paymentId}`
+            : '/app'
   const target = new URL(path, self.location.origin)
   event.waitUntil(
     (async () => {
