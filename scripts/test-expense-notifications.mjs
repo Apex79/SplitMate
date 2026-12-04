@@ -35,6 +35,11 @@ async function fire(name, payload) {
 await fire('push', {
   data: { json: () => ({ ...expensePayload, name: 'private', url: 'https://other.test' }) },
 })
+const expectedIcon =
+  'data:image/png;base64,' +
+  (await readFile(new URL('public/icon-192.png', root))).toString('base64')
+assert.equal(shown[0][1].icon, expectedIcon)
+assert.equal(shown[0][1].badge, '/icon-192.png')
 assert.equal(shown[0][0], 'New expense in SplitMate')
 assert(!JSON.stringify(shown).includes('private'))
 assert(!JSON.stringify(shown).includes('https://other.test'))
