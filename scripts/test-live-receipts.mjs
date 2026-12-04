@@ -43,14 +43,14 @@ let saved
 let uploads = 0
 const reads = new Map()
 try {
-  const open = async (actor) => {
+  const open = async (actor, onboarded = true) => {
     const page = await browser.newPage({
       viewport: { width: 390, height: 844 },
       serviceWorkers: 'block',
     })
     page.setDefaultTimeout(8500)
     await page.addInitScript(
-      ({ actor, jwt, expiresAt }) => {
+      ({ actor, jwt, expiresAt, onboarded }) => {
         localStorage.setItem(
           'sb-receipt-auth-token',
           JSON.stringify({
@@ -59,7 +59,7 @@ try {
             expires_at: expiresAt,
             user: {
               id: actor,
-              user_metadata: { onboarded: true },
+              user_metadata: { onboarded },
               app_metadata: {},
               aud: 'authenticated',
               created_at: '2026-12-04T00:00:00Z',
@@ -67,7 +67,7 @@ try {
           }),
         )
       },
-      { actor, jwt, expiresAt },
+      { actor, jwt, expiresAt, onboarded },
     )
     const respond = (route, options) =>
       route.fulfill({
@@ -121,7 +121,18 @@ try {
     })
     return page
   }
+  const anonymous = await browser.newPage({ serviceWorkers: 'block' })
+  await anonymous.goto(base)
+  await anonymous.getByRole('heading', { name: 'Split expenses. Not friendships.' }).waitFor()
+  const newUser = await open(creator, false)
+  await newUser.goto(base)
+  await newUser.waitForURL((url) => url.pathname === '/onboarding')
   const writer = await open(creator)
+  await writer.goto(base)
+  await writer.getByRole('heading', { name: 'Overview', exact: true }).waitFor()
+  assert.equal(new URL(writer.url()).pathname, '/app')
+  await writer.goto(base + '/privacy')
+  await writer.getByRole('heading', { name: 'Privacy Policy', exact: true }).waitFor()
   await writer.goto(base + '/app/expenses/new')
   await writer.getByLabel('Total amount (₹)', { exact: true }).fill('250.00')
   await writer.getByLabel('Description', { exact: true }).fill('Test lunch receipt')

@@ -1,11 +1,11 @@
 import { Component, lazy, Suspense, useEffect, type ReactNode } from 'react'
-import { BrowserRouter, Link, Outlet, Route, Routes, useLocation } from 'react-router-dom'
+import { BrowserRouter, Link, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import { MotionConfig } from 'motion/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Toaster } from 'sonner'
 import { Brand, Button, Loading } from './components/ui'
 import { Landing } from './features/landing'
-import { AuthProvider, RequireAuth } from './lib/auth'
+import { AuthProvider, RequireAuth, useAuth } from './lib/auth'
 import { ThemeProvider } from './lib/theme'
 import { PwaUpdates } from './lib/pwa'
 
@@ -73,6 +73,12 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean
       this.props.children
     )
   }
+}
+
+function StartPage() {
+  const { session, loading } = useAuth()
+  if (loading) return <Loading />
+  return session ? <Navigate to="/app" replace /> : <Landing />
 }
 
 function ScrollToTop() {
@@ -276,7 +282,7 @@ export default function App() {
                 >
                   <Routes>
                     <Route element={<ScrollToTop />}>
-                      <Route index element={<Landing />} />
+                      <Route index element={<StartPage />} />
                       <Route path="login" element={<AuthScreen key="login" mode="login" />} />
                       <Route
                         path="register"
