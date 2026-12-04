@@ -6,7 +6,7 @@ import { useAuth } from './auth'
 import { Button, ErrorState, Loading } from '../components/ui'
 import type { Command, Workspace } from '../services/workspace'
 import { demoService } from '../services/demo-workspace'
-import { productionService } from '../services/supabase-workspace'
+import { productionService, readProductionInbox } from '../services/supabase-workspace'
 
 export function useBase() {
   return useLocation().pathname.startsWith('/demo') ? '/demo' : '/app'
@@ -34,6 +34,21 @@ export function useWorkspace() {
   })
 }
 
+export const productionInboxKey = ['inbox-production'] as const
+
+export function useLiveInbox(poll = false) {
+  const { demo, userId } = useWorkspaceIdentity()
+  return useQuery({
+    queryKey: [...productionInboxKey, userId],
+    queryFn: readProductionInbox,
+    enabled: !demo && Boolean(userId),
+    staleTime: 5_000,
+    retry: false,
+    refetchInterval: poll ? 15_000 : false,
+    refetchIntervalInBackground: false,
+  })
+}
+
 export function useWorkspaceUpdates() {
   const { demo } = useWorkspaceIdentity()
   const client = useQueryClient()
@@ -46,11 +61,15 @@ export function useWorkspaceUpdates() {
 }
 
 export function useWorkspaceMutation() {
-  const { demo, queryKey } = useWorkspaceIdentity()
+  const { demo, userId, queryKey } = useWorkspaceIdentity()
   const client = useQueryClient()
   return useMutation({
     mutationFn: (command: Command) => (demo ? demoService : productionService).mutate(command),
-    onSuccess: async () => {
+    onSuccess: async (_result, command) => {
+      if (!demo && command.type === 'readNotification') {
+        await client.invalidateQueries({ queryKey: [...productionInboxKey, userId] })
+        return
+      }
       await client.invalidateQueries({
         queryKey,
       })

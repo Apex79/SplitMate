@@ -2,10 +2,10 @@ import { useState } from 'react'
 import { Bell, Check, Clock3, Receipt, Users, Wallet } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { motion } from 'motion/react'
-import { Button, Empty, PageHead } from '../components/ui'
+import { Button, Empty, ErrorState, Loading, PageHead } from '../components/ui'
 import { DateText } from '../components/workspace-ui'
-import { useBase, useWorkspaceMutation, WorkspaceData } from '../lib/workspace'
-import type { Activity as ActivityItem, Workspace } from '../services/workspace'
+import { useBase, useLiveInbox, useWorkspaceMutation, WorkspaceData } from '../lib/workspace'
+import type { Activity as ActivityItem, Notification, Workspace } from '../services/workspace'
 
 const filters = ['All activity', 'Expenses', 'Payments', 'Groups'] as const
 const icons = { Expenses: Receipt, Payments: Wallet, Groups: Users }
@@ -102,13 +102,27 @@ function ActivityFeed({ state }: { state: Workspace }) {
 }
 
 export function Notifications() {
-  return <WorkspaceData>{(state) => <NotificationFeed state={state} />}</WorkspaceData>
+  const demo = useBase() === '/demo'
+  if (demo)
+    return (
+      <WorkspaceData>{(state) => <NotificationFeed items={state.notifications} />}</WorkspaceData>
+    )
+  return <LiveNotificationFeed />
 }
 
-function NotificationFeed({ state }: { state: Workspace }) {
+function LiveNotificationFeed() {
+  const inbox = useLiveInbox()
+  if (inbox.isPending) return <Loading />
+  if (inbox.isError)
+    return <ErrorState message={inbox.error.message} retry={() => void inbox.refetch()} />
+  return <NotificationFeed items={inbox.data} />
+}
+
+function NotificationFeed({ items }: { items: Notification[] }) {
   const base = useBase()
   const mutation = useWorkspaceMutation()
-  const unread = state.notifications.filter((item) => !item.read).length
+  const recent = [...items].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 8)
+  const unread = recent.filter((item) => !item.read).length
   return (
     <>
       <PageHead
@@ -127,49 +141,47 @@ function NotificationFeed({ state }: { state: Workspace }) {
           <Check size={16} /> Mark all as read
         </Button>
       </PageHead>
-      {state.notifications.length ? (
+      {recent.length ? (
         <div className="panel list-panel">
-          {[...state.notifications]
-            .sort((a, b) => b.at.localeCompare(a.at))
-            .map((item) => (
-              <div className="list-row notific-row" key={item.id}>
-                <Link
-                  to={base + item.path}
-                  onClick={() => {
-                    if (!item.read) mutation.mutate({ type: 'readNotification', id: item.id })
-                  }}
-                >
-                  <span className="tile">
-                    <Bell size={18} />
+          {recent.map((item) => (
+            <div className="list-row notific-row" key={item.id}>
+              <Link
+                to={base + item.path}
+                onClick={() => {
+                  if (!item.read) mutation.mutate({ type: 'readNotification', id: item.id })
+                }}
+              >
+                <span className="tile">
+                  <Bell size={18} />
+                </span>
+                <span className="row-main">
+                  <strong>{item.title}</strong>
+                  <span>
+                    {item.detail} · {relative(item.at)}
                   </span>
-                  <span className="row-main">
-                    <strong>{item.title}</strong>
-                    <span>
-                      {item.detail} · {relative(item.at)}
-                    </span>
-                  </span>
-                  {!item.read && (
-                    <span className="unread-dot" title="Unread">
-                      <span className="sr-only">Unread</span>
-                    </span>
-                  )}
-                </Link>
+                </span>
                 {!item.read && (
-                  <Button
-                    variant="ghost"
-                    disabled={mutation.isPending}
-                    onClick={() => mutation.mutate({ type: 'readNotification', id: item.id })}
-                  >
-                    Mark as read
-                  </Button>
+                  <span className="unread-dot" title="Unread">
+                    <span className="sr-only">Unread</span>
+                  </span>
                 )}
-              </div>
-            ))}
+              </Link>
+              {!item.read && (
+                <Button
+                  variant="ghost"
+                  disabled={mutation.isPending}
+                  onClick={() => mutation.mutate({ type: 'readNotification', id: item.id })}
+                >
+                  Mark as read
+                </Button>
+              )}
+            </div>
+          ))}
         </div>
       ) : (
         <Empty
           title="You’re all caught up"
-          detail="Payment requests and group updates will appear here."
+          detail="New expenses and payment review alerts will appear here."
         />
       )}
     </>

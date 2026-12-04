@@ -17,7 +17,13 @@ import { Avatar, Brand, Button } from './ui'
 import { ThemeControl } from '../lib/theme'
 import { useAuth } from '../lib/auth'
 import { supabase } from '../lib/supabase'
-import { useBase, useWorkspace, useWorkspaceUpdates } from '../lib/workspace'
+import {
+  productionInboxKey,
+  useBase,
+  useLiveInbox,
+  useWorkspace,
+  useWorkspaceUpdates,
+} from '../lib/workspace'
 
 const navigation = [
   ['', 'Home', House],
@@ -39,7 +45,9 @@ export function AppLayout() {
   const location = useLocation()
   const reduced = useReducedMotion()
   useWorkspaceUpdates()
-  const unread = data?.notifications.filter((item) => !item.read).length ?? 0
+  const inbox = useLiveInbox(true)
+  const notifications = base === '/demo' ? data?.notifications : inbox.data
+  const unread = notifications?.filter((item) => !item.read).length ?? 0
   const path = location.pathname.startsWith('/invite/')
     ? '/invite'
     : location.pathname.slice(base.length)
@@ -59,6 +67,7 @@ export function AppLayout() {
     if (error) toast.error(error.message)
     else {
       client.removeQueries({ queryKey: ['workspace-production'] })
+      client.removeQueries({ queryKey: productionInboxKey })
       navigate('/', { replace: true })
     }
   }

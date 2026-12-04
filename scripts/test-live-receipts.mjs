@@ -42,6 +42,7 @@ const browser = await chromium.launch({
 let saved
 let uploads = 0
 const reads = new Map()
+const inboxes = new Map()
 try {
   const open = async (actor, onboarded = true) => {
     const page = await browser.newPage({
@@ -82,6 +83,14 @@ try {
       const path = new URL(route.request().url()).pathname
       const method = route.request().method()
       if (method === 'OPTIONS') return respond(route, { status: 204 })
+      if (path.endsWith('/splitmate_inbox_read'))
+        return respond(route, { json: inboxes.get(actor) ?? [] })
+      if (path.endsWith('/splitmate_inbox_mark_read')) {
+        const { p_id } = route.request().postDataJSON()
+        const entries = inboxes.get(actor) ?? []
+        for (const item of entries) if (p_id === null || p_id === item.id) item.read = true
+        return respond(route, { json: null })
+      }
       if (path.endsWith('/splitmate_workspace_read')) {
         return respond(route, {
           json: {
@@ -101,6 +110,18 @@ try {
         assert.match(p_data.bill, /^bill:v1:[a-f0-9/-]+\.png$/)
         assert.equal(p_data.bill.split('/')[1], p_request)
         saved = { ...p_data, id: p_request, payerId: creator }
+        inboxes.set(participant, [
+          {
+            id: '00000000-0000-4000-8000-000000000007',
+            kind: 'Expenses',
+            title: 'New expense',
+            detail: p_data.name + ' · Receipt test group',
+            at: new Date().toISOString(),
+            read: false,
+            path: '/expenses/' + p_request,
+          },
+        ])
+
         return respond(route, { json: { id: p_request } })
       }
       if (path.includes('/storage/v1/object/') && method === 'POST') {
@@ -159,6 +180,24 @@ try {
   assert.equal(await other.getByAltText('Original expense bill').count(), 0)
   assert.equal(reads.has(unselected), false)
 
+  await chosen.goto(base + '/app/notifications')
+  await chosen.getByRole('heading', { name: 'Notifications', exact: true }).waitFor()
+  await chosen.getByRole('link', { name: 'Notifications, 1 unread', exact: true }).waitFor()
+  const markResponse = chosen.waitForResponse((response) =>
+    response.url().endsWith('/splitmate_inbox_mark_read'),
+  )
+  await chosen.getByRole('link', { name: /New expense.*Test lunch receipt/ }).click()
+  assert((await markResponse).ok())
+  await chosen.getByRole('heading', { name: 'Test lunch receipt' }).waitFor()
+  assert.equal((inboxes.get(participant) ?? [])[0].read, true)
+  await chosen.getByRole('link', { name: 'Notifications', exact: true }).first().click()
+  await chosen.getByRole('heading', { name: 'Notifications', exact: true }).waitFor()
+  assert.equal(await chosen.getByRole('button', { name: 'Mark all as read' }).isDisabled(), true)
+  await other.goto(base + '/app/notifications')
+  await other.getByRole('heading', { name: 'You’re all caught up', exact: true }).waitFor()
+  console.log(
+    'PASS: live inbox appears only for the recipient, links to the expense, and marks read.',
+  )
   console.log(
     'PASS: live receipt preview, upload, confirm, read by selected participant, and no read by other members.',
   )

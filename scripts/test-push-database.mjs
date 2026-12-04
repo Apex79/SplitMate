@@ -342,6 +342,82 @@ try {
   console.log(
     'PASS: storage is private; only uploader and selected current participants can read an active receipt.',
   )
+  // The live inbox is derived from authorized expense and settlement events, not device opt-ins.
+  const readInbox = () => column('select public.splitmate_inbox_read() as value')
+  const inboxCount = (uid) =>
+    column(
+      'select count(*)::int as value from splitmate_private.notification_inbox where recipient_id=$1',
+      [uid],
+    )
+  await as('anon')
+  await assert.rejects(() => readInbox(), /permission denied/)
+  await as('authenticated', payer)
+  for (let num = 40; num < 50; num++) await expense(num)
+  await as('authenticated', debtor)
+  assert.equal(await registered(endpoint), false, 'device opt-in stays off')
+  const newest = await readInbox()
+  assert.equal(newest.length, 8)
+  assert.deepEqual(
+    newest.map((item) => item.path),
+    [49, 48, 47, 46, 45, 44, 43, 42].map((num) => '/expenses/' + makeId(num)),
+  )
+  assert(newest.every((item) => !item.read && item.kind === 'Expenses'))
+  await assert.rejects(() => inboxCount(debtor), /permission denied/)
+  await db.query('select public.splitmate_inbox_mark_read($1)', [newest[0].id])
+  assert.equal((await readInbox())[0].read, true)
+  const debtorUnreadId = newest[1].id
+  await as('authenticated', outsider)
+  assert.deepEqual(await readInbox(), [])
+  await db.query('select public.splitmate_inbox_mark_read($1)', [debtorUnreadId])
+  await as('authenticated', debtor)
+  assert.equal(
+    (await readInbox())[1].read,
+    false,
+    'an unrelated account cannot mark another user’s alert',
+  )
+  await db.query('select public.splitmate_inbox_mark_read(null)')
+  assert((await readInbox()).every((item) => item.read))
+  const inboxReviewExpense = (await read()).settlements.find(
+    (item) => item.expenseId === makeId(49),
+  )
+  await settle(inboxReviewExpense.id, 'awaiting')
+  assert.equal((await readInbox()).filter((item) => item.kind === 'Payments').length, 0)
+  await as('authenticated', payer)
+  const reviewNotice = (await readInbox())[0]
+  assert.equal(reviewNotice.title, 'Payment needs your review')
+  assert.equal(reviewNotice.path, '/payments/' + inboxReviewExpense.id)
+  assert.match(reviewNotice.detail, /marked ₹50\.00 as paid/)
+  await settle(inboxReviewExpense.id, 'confirmed')
+  const afterConfirmation = (await readInbox())[0]
+  assert.equal(afterConfirmation.id, reviewNotice.id, 'confirmation does not add a second alert')
+  assert.equal(afterConfirmation.title, 'Payment confirmed')
+  await as('authenticated', debtor)
+  assert.equal((await readInbox()).filter((item) => item.kind === 'Payments').length, 0)
+
+  await as()
+  assert.equal(await inboxCount(debtor), 8, 'database stores at most eight, not just the UI')
+  await db.query(
+    "update auth.users set raw_user_meta_data=jsonb_build_object('notifications',false) where id=$1",
+    [debtor],
+  )
+  await as('authenticated', payer)
+  await expense(50)
+  await as('authenticated', debtor)
+  assert.equal(
+    (await readInbox()).some((item) => item.path.endsWith(makeId(50))),
+    false,
+  )
+  await as()
+  await db.query("update auth.users set raw_user_meta_data='{}' where id=$1", [debtor])
+  await as('authenticated', payer)
+  await expense(51)
+  await as('authenticated', debtor)
+  assert.equal((await readInbox())[0].path, '/expenses/' + makeId(51))
+  await as()
+  assert.equal(await inboxCount(debtor), 8)
+  console.log(
+    'PASS: private inbox, eight stored alerts, read permissions, preference, and receiver-only payment reviews.',
+  )
   console.log(
     'PASS: workspace isolation, payment roles, device ownership, push endpoint allowlist, time gating, state and opt-out rechecks, and duplicate suppression; new-expense alerts fan out only to selected, opted-in recipients',
   )

@@ -1,6 +1,6 @@
 import { supabase } from '../lib/supabase'
 import { removeUnattachedExpenseBill, uploadExpenseBill } from './bill-storage'
-import type { Workspace, WorkspaceService } from './workspace'
+import type { Notification, Workspace, WorkspaceService } from './workspace'
 
 function client() {
   if (!supabase) throw new Error('The shared workspace is not configured for this build.')
@@ -13,6 +13,12 @@ function readable(error: { code?: string; message: string }) {
   return new Error(error.message)
 }
 
+export async function readProductionInbox() {
+  const { data, error } = await client().rpc('splitmate_inbox_read')
+  if (error) throw readable(error)
+  return (data ?? []) as Notification[]
+}
+
 export const productionService: WorkspaceService = {
   async read() {
     const { data, error } = await client().rpc('splitmate_workspace_read')
@@ -21,7 +27,13 @@ export const productionService: WorkspaceService = {
   },
   async mutate(command) {
     const database = client()
-    if (command.type === 'readNotification') return {}
+    if (command.type === 'readNotification') {
+      const { error } = await database.rpc('splitmate_inbox_mark_read', {
+        p_id: command.id ?? null,
+      })
+      if (error) throw readable(error)
+      return {}
+    }
     if (command.type === 'saveProfile')
       throw new Error('Save shared profile settings from the Profile page.')
     if (command.type === 'updateSettlement' && command.proof)

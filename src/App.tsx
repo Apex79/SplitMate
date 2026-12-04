@@ -161,6 +161,11 @@ function LegalPage({ privacy = false }: { privacy?: boolean }) {
                 You can turn off push notifications in SplitMate or block them in your browser.
               </p>
 
+              <p>
+                The in-app inbox keeps up to eight recent alerts per account and tracks which ones
+                you have read. It is separate from your device’s notification permission.
+              </p>
+
               <h2>Service providers and your choices</h2>
               <p>
                 Vercel hosts the website, Supabase provides authentication and storage for workspace

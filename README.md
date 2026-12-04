@@ -51,8 +51,13 @@ the site's service worker, but does not subscribe the device or send a remote re
 The checked-in Supabase migrations implement a small authenticated shared workflow: create an invite-only
 group, add an equal/custom expense with a receiving UPI ID, submit an unpaid share, and let only the
 receiver confirm or reject it. This provides the authoritative unpaid-share source for remote reminders.
-Existing attachment flows remain demo-only until private live storage policies and file transactions
-are added separately. Live activity and the in-app notification feed are not part of this integration.
+Live bill receipts use private storage. Payment proof images and custom QR uploads remain
+demo-only. Live activity is not part of this integration.
+
+The separate live in-app inbox keeps only the newest eight alerts per account and records read
+status. Selected members see new-expense alerts; only the receiver sees a payment-review alert.
+The inbox honors the in-app preference independently of device push permissions. It starts empty
+instead of replaying past alerts.
 
 ### Configure Web Push on an isolated test project first
 
