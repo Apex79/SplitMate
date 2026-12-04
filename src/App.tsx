@@ -84,7 +84,18 @@ function ScrollToTop() {
   return <Outlet />
 }
 
+const supportUrl = 'https://github.com/Apex79/SplitMate'
+
 function LegalPage({ privacy = false }: { privacy?: boolean }) {
+  const title = privacy ? 'Privacy Policy' : 'Terms of Service'
+  useEffect(() => {
+    const previousTitle = document.title
+    document.title = `${title} | SplitMate`
+    return () => {
+      document.title = previousTitle
+    }
+  }, [title])
+
   return (
     <div className="auth-shell">
       <header>
@@ -93,34 +104,112 @@ function LegalPage({ privacy = false }: { privacy?: boolean }) {
       </header>
       <main className="auth-main">
         <article className="panel form-panel narrow-panel">
-          <h1>{privacy ? 'Privacy policy' : 'Terms of use'}</h1>
-          <p className="muted">Development preview</p>
+          <h1>{title}</h1>
+          <p className="muted">
+            Last updated <time dateTime="2026-12-04">December 4, 2026</time>
+          </p>
           {privacy ? (
             <>
+              <h2>Account and Google sign-in</h2>
               <p>
-                SplitMate uses Supabase Auth to process account information when an Auth project is
-                configured. In demo mode, sample data and changes stay in this browser. Payment
-                screenshots stay in tab memory and are cleared on reload.
+                If you sign in with Google, Supabase Auth receives basic Google account information
+                such as your account identifier, email address, name and profile picture, when
+                available. SplitMate uses this information to sign you in, link your account and
+                identify your profile. It does not request access to your Gmail, Drive, contacts or
+                calendar. Google profile data is not sold or used for advertising.
               </p>
               <p>
-                Opening a UPI app shares the recipient details and payable amount with that app.
-                Shared expenses, storage and push notifications require separate backend integration
-                and policies.
+                If you sign up with email, Supabase Auth processes your email address and manages
+                your authentication credentials. Your browser stores sign-in session data so you can
+                stay signed in.
+              </p>
+
+              <h2>Workspace and payment details</h2>
+              <p>
+                Supabase stores account and workspace data, including profiles, UPI IDs you provide,
+                group membership, expense descriptions and amounts, and settlement records.
+                SplitMate uses this information to calculate shares and track what has been paid.
+                Relevant records and payment details are available to authorized participants.
+                People who receive an invite link can use it to join the group while the link is
+                valid.
+              </p>
+              <p>
+                If you open a UPI app from SplitMate, the recipient details and amount are passed to
+                that external app. SplitMate does not process the transfer or access your UPI PIN or
+                bank credentials.
+              </p>
+
+              <h2>Demo data and notifications</h2>
+              <p>
+                The demo stores its records in your browser. Demo bill and payment images are saved
+                locally in IndexedDB and are not uploaded or shared. Clearing site data removes
+                local demo records. Shared bill and proof uploads are not supported in live groups.
+              </p>
+              <p>
+                If you enable reminders, SplitMate stores a browser push subscription in Supabase.
+                The browser's push service uses it to deliver reminders for overdue shares. You can
+                turn off reminders in SplitMate or block notifications in your browser.
+              </p>
+
+              <h2>Service providers and your choices</h2>
+              <p>
+                Vercel hosts the website, Supabase provides authentication and storage for workspace
+                records, and Google handles Google sign-in. These services process information as
+                needed to provide those features. You can edit supported profile details in the app,
+                clear local site data in your browser, or remove SplitMate's access from your Google
+                Account. Disconnecting Google does not itself remove existing SplitMate data.
               </p>
             </>
           ) : (
             <>
+              <h2>What SplitMate does</h2>
               <p>
-                SplitMate helps people record expenses and track manual settlements. You are
-                responsible for checking the payment details and confirming only money you have
-                received.
+                SplitMate helps groups record shared expenses, calculate each person's share and
+                track settlements. It is not a bank, payment processor or financial adviser, and it
+                does not hold, move or verify money. Payments take place outside SplitMate.
               </p>
+
+              <h2>Record expenses and payments accurately</h2>
               <p>
-                Demo data is for evaluation. Do not send money using sample payment details or
-                upload sensitive images to the demo.
+                Check the recipient, UPI details and amount in your payment app before sending
+                money. A member marking a share as paid is not proof that money arrived. Confirm
+                receipt only after checking your payment account, and resolve split or payment
+                disputes directly with the people involved.
+              </p>
+
+              <h2>Respect other group members</h2>
+              <p>
+                Only share invite links with intended members. Post only information you have
+                permission to share. Do not upload bank credentials, UPI PINs or other sensitive
+                information, impersonate another person, or use SplitMate to mislead or harass
+                anyone.
+              </p>
+
+              <h2>Demo, reminders and availability</h2>
+              <p>
+                Use fictional data in the demo and never send money using its sample payment
+                details. Reminders are optional and may be delayed or missed. Keep any records you
+                cannot afford to lose outside SplitMate, and do not rely on reminders as your only
+                record of an amount due.
               </p>
             </>
           )}
+          <h2>Contact</h2>
+          <p>
+            Find the maintainer through{' '}
+            <a href={supportUrl} className="underline">
+              SplitMate on GitHub
+            </a>
+            .{' '}
+            {privacy
+              ? 'For access, correction or deletion requests, ask for a private way to follow up. Do not post personal or payment details in a public issue.'
+              : 'For general questions, use the project repository. Do not include personal or payment details in a public issue.'}
+          </p>
+          <nav aria-label="Legal">
+            <Link className="underline" to={privacy ? '/terms' : '/privacy'}>
+              {privacy ? 'Terms of Service' : 'Privacy Policy'}
+            </Link>
+          </nav>
         </article>
       </main>
     </div>
