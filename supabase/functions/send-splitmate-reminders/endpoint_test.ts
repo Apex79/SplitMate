@@ -4,6 +4,7 @@ Deno.test('only canonical allowlisted HTTPS push-provider paths may receive outb
   for (const allowed of [
     'https://fcm.googleapis.com/fcm/send/valid:test-token_1',
     'https://fcm.googleapis.com/wp/valid:test-token_1',
+    'https://jmt17.google.com/fcm/send/valid:test-token_1',
     'https://updates.push.services.mozilla.com/wpush/v2/fake-token',
     'https://web.push.apple.com/example-test-token',
   ]) {
@@ -11,6 +12,12 @@ Deno.test('only canonical allowlisted HTTPS push-provider paths may receive outb
   }
   for (const blocked of [
     'http://fcm.googleapis.com/fcm/send/fake-token',
+    'http://jmt17.google.com/fcm/send/fake-token',
+    'https://jmt17.google.com/other/fake-token',
+    'https://jmt17.google.com/fcm/send/../fake-token',
+    'https://jmt17.google.com/fcm/send/fake-token?redirect=other',
+    'https://jmt17.google.com.evil.example/fcm/send/fake-token',
+    'https://jmt17.google.com@evil.example/fcm/send/fake-token',
     'https://fcm.googleapis.com.evil.example/fcm/send/fake-token',
     'https://fcm.googleapis.com@evil.example/fcm/send/fake-token',
     'https://example:secret@fcm.googleapis.com/fcm/send/fake-token',

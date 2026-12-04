@@ -96,6 +96,17 @@ try {
     'https://fcm.googleapis.com/fcm/send/token?redirect=anything',
   ])
     await assert.rejects(() => register(url), /Unsupported Web Push/)
+  const chromiumStaging = 'https://jmt17.google.com/fcm/send/splitmate-release-channel-test'
+  assert.equal(await register(chromiumStaging), true)
+  await unregister(chromiumStaging)
+  for (const url of [
+    'https://jmt17.google.com/other/splitmate-test',
+    'https://jmt17.google.com/fcm/send/token?redirect=anything',
+    'https://jmt17.google.com.evil.test/fcm/send/splitmate-test',
+    'https://jmt17.google.com@evil.test/fcm/send/splitmate-test',
+  ]) {
+    await assert.rejects(() => register(url), /Unsupported Web Push/)
+  }
   assert.equal(await register(endpoint), true)
   assert.equal(await registered(endpoint), true)
   await assert.rejects(() => claim(), /permission denied/)

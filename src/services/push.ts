@@ -99,6 +99,7 @@ export function pushSetupDiagnostic({
       ) {
         const prefix =
           (host === 'fcm.googleapis.com' && /^\/(wp|fcm\/send)\//.exec(url.pathname)?.[0]) ||
+          (host === 'jmt17.google.com' && url.pathname.startsWith('/fcm/send/') && '/fcm/send/') ||
           (host === 'updates.push.services.mozilla.com' &&
             url.pathname.startsWith('/wpush/v2/') &&
             '/wpush/v2/') ||
