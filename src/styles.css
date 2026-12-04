@@ -180,7 +180,7 @@ img {
   color: var(--brand);
 }
 .landing-container {
-  width: min(1192px, calc(100% - 96px));
+  width: min(1440px, calc(100% - clamp(24px, 4vw, 64px)));
   margin-inline: auto;
 }
 .landing-header {
@@ -230,12 +230,12 @@ img {
   border-bottom: 1px solid var(--border);
 }
 .hero-grid {
-  min-height: 570px;
+  min-height: clamp(460px, 64svh, 610px);
   display: grid;
-  grid-template-columns: 1.15fr 1fr;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
   align-items: center;
-  gap: clamp(30px, 7vw, 94px);
-  padding-block: 70px;
+  gap: clamp(26px, 4.4vw, 72px);
+  padding-block: clamp(42px, 7svh, 76px);
 }
 .hero-copy {
   position: relative;
@@ -413,10 +413,10 @@ img {
 }
 .demo-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 65px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: clamp(24px, 5vw, 65px);
   align-items: center;
-  max-width: 1020px;
+  max-width: 1216px;
   margin: auto;
 }
 .demo-copy p {
@@ -610,7 +610,7 @@ img {
 }
 @media (max-width: 1024px) {
   .landing-container {
-    width: calc(100% - 64px);
+    width: calc(100% - clamp(28px, 4vw, 48px));
   }
   .hero-grid {
     min-height: 520px;
@@ -625,7 +625,7 @@ img {
 }
 @media (max-width: 760px) {
   .landing-container {
-    width: calc(100% - 38px);
+    width: calc(100% - clamp(24px, 5vw, 36px));
   }
   .nav {
     height: 62px;
@@ -662,12 +662,13 @@ img {
     min-height: 44px;
   }
   .hero-grid {
-    grid-template-columns: 1fr;
-    padding-block: 47px 53px;
-    gap: 36px;
+    grid-template-columns: minmax(0, 1fr);
+    min-height: auto;
+    padding-block: 35px 37px;
+    gap: 24px;
   }
   .hero h1 {
-    font-size: clamp(43px, 9vw, 63px);
+    font-size: clamp(36px, 9vw, 60px);
     margin: 16px 0;
   }
   .hero-copy p {
@@ -689,7 +690,7 @@ img {
   }
   .demo-grid,
   .faq-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 19px;
   }
   .steps-grid,
@@ -1072,7 +1073,7 @@ input[type='checkbox'] {
   border-bottom: 1px solid var(--border);
 }
 .app-header-inner {
-  width: min(100%, 1170px);
+  width: min(100%, 1480px);
   min-height: 68px;
   margin-inline: auto;
   padding-inline: clamp(14px, 3vw, 32px);
@@ -1152,8 +1153,8 @@ input[type='checkbox'] {
   place-items: center;
 }
 .workspace-main {
-  width: min(100%, 1100px);
-  padding: 24px clamp(15px, 3.5vw, 38px) 46px;
+  width: min(100%, 1480px);
+  padding: 24px clamp(14px, 2vw, 32px) 46px;
   margin-inline: auto;
 }
 .demo-banner {
@@ -1204,12 +1205,12 @@ input[type='checkbox'] {
 /* Priority first: the open amount, followed by an unobtrusive ledger. */
 .account-balance {
   display: grid;
-  grid-template-columns: 1.5fr 1fr;
-  gap: clamp(19px, 4.5vw, 53px);
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  gap: clamp(16px, 3vw, 44px);
   border-radius: 18px;
   background: var(--ledger);
   color: var(--ledger-text);
-  padding: clamp(18px, 4vw, 44px);
+  padding: clamp(16px, 2.8vw, 38px);
 }
 .balance-feature {
   display: grid;
@@ -1730,7 +1731,7 @@ progress {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .dashboard-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 @media (max-width: 850px) {
@@ -1845,5 +1846,133 @@ progress {
     transform: none;
     left: 0;
     padding-bottom: max(24px, env(safe-area-inset-bottom));
+  }
+}
+
+/* Public and workspace layouts must shrink with their grid tracks. */
+.hero-visual,
+.demo-card,
+.balance-readouts,
+.balance-readouts > div {
+  min-width: 0;
+}
+.receipt-heading b,
+.receipt-heading div > span,
+.receipt-foot span,
+.demo-results strong {
+  overflow-wrap: anywhere;
+}
+.receipt-foot span {
+  min-width: 0;
+}
+
+/* Keep account entry compact without clipping errors or trapping page scroll. */
+.auth-shell:has(.auth-card) > header {
+  padding-block: 5px;
+}
+.auth-main:has(> .auth-card) {
+  grid-template-columns: minmax(0, 1fr);
+  padding: clamp(4px, 1.3svh, 14px) 14px max(16px, env(safe-area-inset-bottom));
+}
+.auth-card {
+  padding: clamp(14px, 2.25vw, 24px);
+}
+.auth-card > .back-link {
+  margin-bottom: 0;
+}
+.auth-card > .back-link + .tile {
+  display: none;
+}
+.auth-card h1 {
+  font-size: clamp(25px, 3vw, 30px);
+}
+.auth-card > p:not(.auth-footer) {
+  font-size: 14px;
+  line-height: 1.4;
+  margin: 4px 0 11px;
+}
+.auth-card .form-stack {
+  gap: 8px;
+}
+.auth-card .field {
+  gap: 3px;
+}
+.auth-card .checkbox-row {
+  display: block;
+  min-height: 36px;
+  align-content: center;
+  font-size: 13px;
+}
+.auth-card .checkbox-row input {
+  margin-inline-end: 3px;
+  vertical-align: middle;
+}
+.auth-card .auth-divider {
+  margin-block: 7px;
+}
+.auth-card .auth-footer {
+  margin-top: 8px !important;
+}
+.auth-card .notice,
+.auth-card .error-state {
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 640px) and (max-height: 820px) {
+  .auth-card:has(input[name='name'][autocomplete='name']):has(input[name='confirm']) {
+    width: min(100%, 560px);
+  }
+  .auth-card .form-stack:has(input[name='name'][autocomplete='name']):has(input[name='confirm']) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 12px;
+  }
+  .auth-card
+    .form-stack:has(input[name='name'][autocomplete='name']):has(input[name='confirm'])
+    > :not(.field) {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 760px) {
+  .receipt-stage {
+    width: 100%;
+    padding: clamp(8px, 2.7vw, 16px);
+    border-radius: 16px;
+  }
+  .receipt-heading {
+    gap: 7px;
+  }
+  .receipt-share strong {
+    font-size: clamp(36px, 9vw, 55px);
+  }
+  .demo-card {
+    padding: clamp(12px, 4vw, 20px);
+  }
+  .demo-results {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .account-balance {
+    gap: 12px;
+    padding: 14px;
+    border-radius: 13px;
+  }
+  .balance-feature strong {
+    font-size: clamp(28px, 8vw, 45px);
+  }
+  .balance-readouts {
+    gap: 8px;
+  }
+  .balance-readouts > div {
+    padding-top: 7px;
+  }
+}
+
+@media (max-width: 420px) {
+  .group-grid,
+  .field-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .auth-card .field input:not([type='checkbox']) {
+    font-size: 16px;
   }
 }
