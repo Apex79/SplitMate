@@ -19,12 +19,15 @@ export default defineConfig({
         display: 'standalone',
         start_url: '/',
         icons: [
-          { src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
-          { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
-          { src: '/icon-maskable.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+          { src: '/icon-192.png?icon-v=2', sizes: '192x192', type: 'image/png', purpose: 'any' },
+          { src: '/icon-512.png?icon-v=2', sizes: '512x512', type: 'image/png', purpose: 'any' },
+          { src: '/icon-maskable.png?icon-v=2', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
       },
       workbox: {
+        // Android Chrome refreshes installed icons when their manifest URLs change.
+        // Keep versioned icon requests available from the precache, including offline.
+        ignoreURLParametersMatching: [/^utm_/, /^fbclid$/, /^icon-v$/],
         importScripts: ['/push-notifications.js'],
         globPatterns: ['**/*.{js,css,html,svg,png,woff2,webmanifest}'],
         navigateFallbackDenylist: [/^\/auth\/callback(?:\/|$)/],
