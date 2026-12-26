@@ -99,7 +99,11 @@ export function PaymentRow({ state, payment }: { state: Workspace; payment: Sett
         <strong className={`money ${outgoing ? 'negative' : 'positive'}`}>
           {currency(payment.amount)}
         </strong>
-        <StatusPill status={payment.status} />
+        {group?.simplifyDebts && payment.status !== 'confirmed' ? (
+          <span>Original share</span>
+        ) : (
+          <StatusPill status={payment.status} />
+        )}
       </div>
     </Link>
   )

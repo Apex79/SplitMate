@@ -1,8 +1,11 @@
+import { demoDebtPlan, isActiveTransfer } from './debts'
 import { loadDemoAttachments, updateDemoAttachments } from './demo-attachments'
 import { isAttachmentImage } from './storage'
 import { customSplitValid, equalShares, upiPattern } from '../utils/money'
 import {
   canChangeExpense,
+  isSimplifiedExpense,
+  person,
   type Activity,
   type Command,
   type Workspace,
@@ -219,6 +222,102 @@ function record(
 
 function applyDemo(state: Workspace, command: Command): { id?: string } {
   switch (command.type) {
+    case 'setDebtMode': {
+      const group = state.groups.find((g) => g.id === command.groupId && g.adminId === demoId)
+      if (!group) throw new Error('Only the group admin can change debt mode.')
+      if (Boolean(group.simplifyDebts) === command.enabled) return {}
+      if (
+        command.enabled &&
+        state.settlements.some(
+          (s) =>
+            s.status === 'awaiting' &&
+            state.expenses.some(
+              (e) => !e.cancelled && e.id === s.expenseId && e.groupId === group.id,
+            ),
+        )
+      )
+        throw new Error(
+          'Review all submitted expense payments before enabling simplified settlements.',
+        )
+      if (
+        !command.enabled &&
+        (state.groupTransfers ?? []).some(
+          (t) => t.groupId === group.id && (isActiveTransfer(t) || t.status === 'confirmed'),
+        )
+      )
+        throw new Error(
+          'Cannot restore expense-by-expense payments after simplified transfers have started or been confirmed.',
+        )
+      group.simplifyDebts = command.enabled
+      return {}
+    }
+    case 'reserveGroupTransfer': {
+      const group = state.groups.find(
+        (g) => g.id === command.groupId && g.simplifyDebts && g.members.includes(demoId),
+      )
+      if (!group) throw new Error('Simplified settlements are not enabled.')
+      state.groupTransfers ??= []
+      const existing = state.groupTransfers.find((t) => t.id === command.requestId)
+      if (existing) {
+        if (
+          existing.groupId === group.id &&
+          existing.from === demoId &&
+          existing.to === command.to &&
+          existing.amount === command.amount
+        )
+          return { id: existing.id }
+        throw new Error('Transfer request unavailable.')
+      }
+      const plan = demoDebtPlan(state, group)
+      if (
+        command.version !== plan.version ||
+        !plan.suggestions.some(
+          (t) =>
+            t.from === demoId &&
+            t.to === command.to &&
+            command.amount > 0 &&
+            Number.isSafeInteger(command.amount) &&
+            command.amount <= t.amount,
+        )
+      )
+        throw new Error('Settlement plan changed. Refresh and review the latest suggestion.')
+      const upi = person(state, command.to).upi
+      if (!upi || !upiPattern.test(upi))
+        throw new Error('The recipient must set a valid UPI ID first.')
+      state.groupTransfers.push({
+        id: command.requestId,
+        groupId: group.id,
+        from: demoId,
+        to: command.to,
+        amount: command.amount,
+        status: 'reserved',
+        upi,
+        createdAt: new Date().toISOString(),
+      })
+      return { id: command.requestId }
+    }
+    case 'updateGroupTransfer': {
+      const group = state.groups.find(
+        (g) => g.id === command.groupId && g.simplifyDebts && g.members.includes(demoId),
+      )
+      const transfer = state.groupTransfers?.find(
+        (t) => t.id === command.id && t.groupId === group?.id,
+      )
+      if (!group || !transfer) throw new Error('Transfer unavailable.')
+      const sender = transfer.from === demoId && ['awaiting', 'cancelled'].includes(command.status)
+      const receiver = transfer.to === demoId && ['confirmed', 'rejected'].includes(command.status)
+      if ((sender || receiver) && transfer.status === command.status) return { id: transfer.id }
+      if (
+        !(sender && transfer.status === 'reserved') &&
+        !(receiver && transfer.status === 'awaiting')
+      )
+        throw new Error(
+          'Only the sender can submit/cancel; only the receiver can confirm or reject.',
+        )
+      transfer.status = command.status
+      transfer.reason = command.status === 'rejected' ? command.reason?.slice(0, 240) : undefined
+      return { id: transfer.id }
+    }
     case 'saveProfile':
       Object.assign(state.profile, command.data)
       return {}
@@ -280,7 +379,9 @@ function applyDemo(state: Workspace, command: Command): { id?: string } {
               (expense) => expense.id === payment.expenseId && expense.groupId === group.id,
             ),
         )
-        if (unsettled) throw new Error('Confirm your outstanding settlements before leaving.')
+        const plan = group.simplifyDebts ? demoDebtPlan(state, group) : undefined
+        if (plan ? Boolean(plan.net[demoId]) || plan.transfers.some(isActiveTransfer) : unsettled)
+          throw new Error('Confirm your outstanding settlements before leaving.')
         group.members = group.members.filter((member) => member !== demoId)
         record(state, 'Groups', 'Group left', group.name, '/groups')
       }
@@ -343,6 +444,8 @@ function applyDemo(state: Workspace, command: Command): { id?: string } {
     case 'updateSettlement': {
       const payment = state.settlements.find((item) => item.id === command.id)
       if (!payment) throw new Error('Payment request not found.')
+      if (isSimplifiedExpense(state, payment.expenseId))
+        throw new Error('This group uses simplified settlements. Open group balances instead.')
       if (command.status === 'awaiting') {
         if (payment.from !== demoId || !['pending', 'rejected'].includes(payment.status))
           throw new Error('This payment cannot be submitted.')
@@ -376,7 +479,11 @@ function code() {
 
 export const demoService: WorkspaceService = {
   async read() {
-    return (await readDemo()).state
+    const { state } = await readDemo()
+    state.debtPlans = Object.fromEntries(
+      state.groups.filter((g) => g.simplifyDebts).map((g) => [g.id, demoDebtPlan(state, g)]),
+    )
+    return state
   },
   async mutate(command) {
     const prior = await readDemo()

@@ -156,3 +156,43 @@ Build and start the preview before running browser tests. The test defaults to `
 For Vercel, use the Vite preset, `npm run build` and `dist`. Set the two public Supabase variables for your target deployment, and configure callback URLs in Supabase. The SPA rewrite supports direct navigation. A production build registers a service worker for static assets and shows an update prompt. To install, use the browser menu’s Install or Add to Home Screen action. Private API responses and proof images are outside the service worker’s cache rules.
 
 Set `VITE_GITHUB_URL` to a valid GitHub repository URL to expose the footer link.
+
+## Group-wide simplified settlements
+
+Enable **Simplify debts** in a group's Balances tab (admin only). The group
+must first review any submitted expense-wise payments and coordinate any
+unsubmitted external transfers. While enabled, original expense payment pages
+become read-only: expenses are not rewritten by simplification.
+
+The authoritative PostgreSQL RPC computes each member's signed balance from
+unconfirmed original expense shares and receiver-confirmed group transfers,
+using integer paise. A deterministic greedy matching produces at most n−1
+transfers; it does not promise the exact mathematical minimum. Demo mode uses
+the equivalent local TypeScript routine.
+
+A sender reserves a current suggestion (or an amount up to that suggestion)
+before the recipient's saved UPI ID and QR are shown. A financial-state digest
+validates the reservation against the latest ledger, idempotent request IDs
+prevent duplicate reservations, and only one transfer may be reserved or
+awaiting confirmation per group. Only the receiver can confirm receipt. New
+expenses are still allowed; the next plan is recomputed when the current
+transfer is resolved. Do not cancel a reservation if money was sent, and
+confirm only after checking the actual UPI account. No payment is processed
+or verified by SplitMate. A group can return to original payment mode only
+before any simplified transfer is confirmed; later, original shares remain
+history to prevent duplicate payment. Expense records involving former members
+are locked against edits that would recreate their obligations.
+
+Legacy automatic expense-payment reminders are suppressed for simplified
+groups. The authenticated workspace refreshes every 15 seconds while open.
+Group-specific background push, live screenshot proof and refund/reversal
+flows are not part of this change.
+
+Before production deployment, review and apply the additive
+`20261226125000_splitmate_group_debt.sql` migration on an isolated Supabase
+test project first, then deploy the compatible frontend. Do not enable group
+mode in an old frontend. Run the existing isolated PGlite database tests and
+`PGLITE_MODULE=... node scripts/test-group-debt.mjs` for the added tests.
+
+After building and starting the local preview, run
+`node scripts/test-group-debt-browser.mjs` for the fictional mobile flow.

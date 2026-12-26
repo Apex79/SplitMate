@@ -537,6 +537,9 @@ function ExpenseView({
   const base = useBase()
   const mutation = useWorkspaceMutation()
   const [cancel, setCancel] = useState(false)
+  const simplified = state.groups.some(
+    (group) => group.id === expense.groupId && group.simplifyDebts,
+  )
   const payments = state.settlements.filter((item) => item.expenseId === expense.id)
   const collected = payments
     .filter((item) => item.status === 'confirmed')
@@ -582,6 +585,14 @@ function ExpenseView({
           <AttachmentView kind="bill" value={expense.bill} liveBill={base === '/app'} />
           {expense.cancelled ? (
             <p className="negative">Expense cancelled</p>
+          ) : simplified ? (
+            <div className="notice">
+              Original split only. Payments and remaining balances are managed at group level.{' '}
+              <Link className="underline" to={`${base}/groups/${expense.groupId}?view=balances`}>
+                View group balances
+              </Link>
+              .
+            </div>
           ) : (
             <>
               <label className="progress-label" htmlFor="collection-progress">
@@ -620,7 +631,9 @@ function ExpenseView({
                 </div>
                 <div className="row-right">
                   <strong className="money">{currency(share)}</strong>
-                  {payment && <StatusPill status={payment.status} />}
+                  {payment && (!simplified || payment.status === 'confirmed') && (
+                    <StatusPill status={payment.status} />
+                  )}
                 </div>
               </>
             )

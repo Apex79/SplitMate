@@ -31,6 +31,8 @@ export function useWorkspace() {
     queryFn: service.read,
     retry: false,
     enabled: demo || Boolean(userId),
+    refetchInterval: demo ? false : 15_000,
+    refetchIntervalInBackground: false,
   })
 }
 

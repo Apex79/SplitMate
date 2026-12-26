@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { Button, Empty, PageHead } from '../components/ui'
 import { DateText, GroupTile, PaymentRow } from '../components/workspace-ui'
 import { useBase, WorkspaceData } from '../lib/workspace'
-import { balances, type Workspace } from '../services/workspace'
+import { balances, isSimplifiedExpense, type Workspace } from '../services/workspace'
 import { currency } from '../utils/money'
 
 export function Dashboard() {
@@ -20,12 +20,21 @@ function Overview({ state }: { state: Workspace }) {
   const totals = balances(state)
   const net = totals.receivable - totals.payable
   const outgoing = state.settlements.filter(
-    (payment) => payment.from === state.profile.id && payment.status !== 'confirmed',
+    (payment) =>
+      payment.from === state.profile.id &&
+      payment.status !== 'confirmed' &&
+      !isSimplifiedExpense(state, payment.expenseId),
   )
   const incoming = state.settlements
-    .filter((payment) => payment.to === state.profile.id && payment.status !== 'confirmed')
+    .filter(
+      (payment) =>
+        payment.to === state.profile.id &&
+        payment.status !== 'confirmed' &&
+        !isSimplifiedExpense(state, payment.expenseId),
+    )
     .sort((a, b) => Number(b.status === 'awaiting') - Number(a.status === 'awaiting'))
   const groups = state.groups.filter((group) => group.members.includes(state.profile.id))
+  const simplified = groups.filter((group) => group.simplifyDebts)
   return (
     <div className="dashboard-content">
       <section className="account-balance" aria-label="Your balance">
@@ -35,7 +44,11 @@ function Overview({ state }: { state: Workspace }) {
           </span>
           <strong className="money">{currency(totals.payable)}</strong>
           <span>
-            {outgoing.length === 1 ? '1 open payment' : `${outgoing.length} open payments`}
+            {simplified.length
+              ? 'Includes simplified group balances'
+              : outgoing.length === 1
+                ? '1 open payment'
+                : `${outgoing.length} open payments`}
           </span>
         </div>
         <dl className="balance-readouts">
@@ -71,9 +84,33 @@ function Overview({ state }: { state: Workspace }) {
           </Link>
         </Button>
       </div>
+      {simplified.length > 0 && (
+        <section className="panel list-panel">
+          <h2 className="list-title">Simplified group settlements</h2>
+          {simplified.map((group) => {
+            const net = state.debtPlans?.[group.id]?.net[state.profile.id] ?? 0
+            return (
+              <Link
+                className="list-row"
+                key={group.id}
+                to={`${base}/groups/${group.id}?view=balances`}
+              >
+                <GroupTile group={group} />
+                <div className="row-main">
+                  <strong>{group.name}</strong>
+                  <span>
+                    {net < 0 ? 'You owe' : net > 0 ? 'To receive' : 'Net settled'} · View plan
+                  </span>
+                </div>
+                <strong className="money">{currency(Math.abs(net))}</strong>
+              </Link>
+            )
+          })}
+        </section>
+      )}
       <div className="dashboard-grid personal-ledger">
         <section>
-          <h2>Pending payments</h2>
+          <h2>{simplified.length ? 'Expense-wise pending payments' : 'Pending payments'}</h2>
           {outgoing.length ? (
             <div className="panel list-panel">
               {outgoing.map((payment) => (
@@ -81,11 +118,13 @@ function Overview({ state }: { state: Workspace }) {
               ))}
             </div>
           ) : (
-            <Empty title="You’re all settled up" />
+            <Empty
+              title={simplified.length ? 'No expense-wise payments' : 'You’re all settled up'}
+            />
           )}
         </section>
         <section>
-          <h2>Incoming payments</h2>
+          <h2>{simplified.length ? 'Expense-wise incoming payments' : 'Incoming payments'}</h2>
           {incoming.length ? (
             <div className="panel list-panel">
               {incoming.map((payment) => (

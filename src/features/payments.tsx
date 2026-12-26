@@ -46,8 +46,9 @@ function PaymentView({
   const receiver = person(state, payment.to)
   const outgoing = payment.from === state.profile.id
   const counterparty = outgoing ? receiver : debtor
-  const payable = outgoing && ['pending', 'rejected'].includes(payment.status)
-  const reviewable = !outgoing && payment.status === 'awaiting'
+  const payable =
+    !group?.simplifyDebts && outgoing && ['pending', 'rejected'].includes(payment.status)
+  const reviewable = !group?.simplifyDebts && !outgoing && payment.status === 'awaiting'
   const receivingId = expense.upi
   const uri = receivingId ? upiLink(receivingId, receiver.name, payment.amount) : ''
   const isDemo = base === '/demo'
@@ -114,6 +115,15 @@ function PaymentView({
         title={outgoing ? 'Payment details' : 'Incoming payment'}
         detail="Payments are made through UPI and confirmed by the recipient."
       />
+      {group?.simplifyDebts && (
+        <div className="notice">
+          This expense is part of the original history, not a separate payment request.{' '}
+          <Link className="underline" to={`${base}/groups/${group.id}?view=balances`}>
+            Open simplified group balances
+          </Link>
+          .
+        </div>
+      )}
       <div className="expense-grid">
         <section className="panel form-panel payment-summary">
           <div className="avatar-row">

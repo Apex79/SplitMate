@@ -1,3 +1,5 @@
+import type { DebtPlan, GroupTransfer } from './debts'
+
 export const categories = [
   'Food',
   'Groceries',
@@ -21,6 +23,7 @@ export type Group = {
   members: string[]
   adminId: string
   code: string
+  simplifyDebts?: boolean
 }
 export type Expense = {
   id: string
@@ -66,6 +69,8 @@ export type Workspace = {
   settlements: Settlement[]
   activity: Activity[]
   notifications: Notification[]
+  debtPlans?: Record<string, DebtPlan>
+  groupTransfers?: GroupTransfer[]
 }
 type GroupInput = Pick<Group, 'name' | 'description' | 'image' | 'icon'>
 export type ExpenseInput = Omit<Expense, 'id' | 'payerId' | 'cancelled'> & { id?: string }
@@ -79,6 +84,22 @@ export type Command =
       id: string
       status: Exclude<Status, 'pending'>
       proof?: string
+      reason?: string
+    }
+  | { type: 'setDebtMode'; groupId: string; enabled: boolean }
+  | {
+      type: 'reserveGroupTransfer'
+      groupId: string
+      requestId: string
+      version: string
+      to: string
+      amount: number
+    }
+  | {
+      type: 'updateGroupTransfer'
+      groupId: string
+      id: string
+      status: 'awaiting' | 'confirmed' | 'rejected' | 'cancelled'
       reason?: string
     }
   | { type: 'readNotification'; id?: string }
@@ -97,6 +118,9 @@ function hasSettlements(state: Workspace, id: string) {
 }
 
 export function canChangeExpense(state: Workspace, expense: Expense) {
+  const group = state.groups.find((g) => g.id === expense.groupId)
+  if (group?.simplifyDebts && Object.keys(expense.shares).some((id) => !group.members.includes(id)))
+    return false
   return (
     expense.payerId === state.profile.id && !expense.cancelled && !hasSettlements(state, expense.id)
   )
@@ -115,6 +139,11 @@ export function person(state: Workspace, id: string) {
     : (state.people.find((item) => item.id === id) ?? { id, name: 'Former member' })
 }
 
+export function isSimplifiedExpense(state: Workspace, expenseId: string) {
+  const expense = state.expenses.find((item) => item.id === expenseId)
+  return Boolean(state.groups.find((group) => group.id === expense?.groupId)?.simplifyDebts)
+}
+
 export function balances(state: Workspace, groupId?: string) {
   const ids = groupId
     ? new Set(
@@ -123,9 +152,13 @@ export function balances(state: Workspace, groupId?: string) {
           .map((expense) => expense.id),
       )
     : null
-  return state.settlements.reduce(
+  const totals = state.settlements.reduce(
     (totals, payment) => {
-      if (payment.status !== 'confirmed' && (!ids || ids.has(payment.expenseId))) {
+      if (
+        payment.status !== 'confirmed' &&
+        (!ids || ids.has(payment.expenseId)) &&
+        !isSimplifiedExpense(state, payment.expenseId)
+      ) {
         if (payment.from === state.profile.id) totals.payable += payment.amount
         if (payment.to === state.profile.id) totals.receivable += payment.amount
       }
@@ -133,4 +166,11 @@ export function balances(state: Workspace, groupId?: string) {
     },
     { payable: 0, receivable: 0 },
   )
+  for (const group of state.groups) {
+    if (!group.simplifyDebts || (groupId && group.id !== groupId)) continue
+    const net = state.debtPlans?.[group.id]?.net[state.profile.id] ?? 0
+    if (net < 0) totals.payable -= net
+    else totals.receivable += net
+  }
+  return totals
 }

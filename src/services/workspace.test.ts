@@ -157,3 +157,48 @@ it('keeps rejected requests outstanding and allows a debtor to resubmit', async 
   expect(resubmitted?.reason).toBeUndefined()
   expect(balances(updated).payable).toBe(42000)
 })
+
+it('keeps demo group debt reservations separate from original expense payments', async () => {
+  const fixture = await demoService.read()
+  fixture.groups.find((g) => g.id === 'flat')!.adminId = 'alex'
+  localStorage.setItem('splitmate-demo-v1', JSON.stringify(fixture))
+  await expect(
+    demoService.mutate({ type: 'setDebtMode', groupId: 'hostel', enabled: true }),
+  ).rejects.toThrow('Review all submitted')
+  await demoService.mutate({ type: 'setDebtMode', groupId: 'flat', enabled: true })
+  const started = await demoService.read()
+  const plan = started.debtPlans!.flat
+  expect(plan.suggestions).toEqual([{ from: 'alex', to: 'maya', amount: 42000 }])
+  const request: Command = {
+    type: 'reserveGroupTransfer',
+    groupId: 'flat',
+    requestId: 'fake-group-transfer',
+    version: plan.version,
+    to: 'maya',
+    amount: 12000,
+  }
+  await demoService.mutate(request)
+  await demoService.mutate(request)
+  const reserved = await demoService.read()
+  expect(reserved.debtPlans!.flat.transfers).toHaveLength(1)
+  expect(reserved.debtPlans!.flat.suggestions).toEqual([])
+  expect(balances(reserved, 'flat')).toEqual({ payable: 42000, receivable: 0 })
+  await expect(
+    demoService.mutate({ type: 'updateSettlement', id: 'pay-groceries', status: 'awaiting' }),
+  ).rejects.toThrow('simplified settlements')
+  await demoService.mutate({
+    type: 'updateGroupTransfer',
+    groupId: 'flat',
+    id: 'fake-group-transfer',
+    status: 'awaiting',
+  })
+  await expect(
+    demoService.mutate({
+      type: 'updateGroupTransfer',
+      groupId: 'flat',
+      id: 'fake-group-transfer',
+      status: 'confirmed',
+    }),
+  ).rejects.toThrow('only the receiver')
+  expect((await demoService.read()).debtPlans!.flat.transfers[0].status).toBe('awaiting')
+})

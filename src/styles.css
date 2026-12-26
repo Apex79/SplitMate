@@ -1976,3 +1976,16 @@ progress {
     font-size: 16px;
   }
 }
+
+/* Group settlement controls need to fit small mobile screens too. */
+.debt-panel .list-row,
+.debt-panel .section-row {
+  flex-wrap: wrap;
+}
+.debt-panel .list-row .row-main {
+  flex-basis: 9rem;
+}
+.debt-panel .section-row > div {
+  flex: 1 1 12rem;
+  min-width: 0;
+}

@@ -34,6 +34,19 @@ export const productionService: WorkspaceService = {
       if (error) throw readable(error)
       return {}
     }
+    if (
+      command.type === 'setDebtMode' ||
+      command.type === 'reserveGroupTransfer' ||
+      command.type === 'updateGroupTransfer'
+    ) {
+      const { data, error } = await database.rpc('splitmate_group_debt_command', {
+        p_group: command.groupId,
+        p_action: command.type,
+        p_data: command,
+      })
+      if (error) throw readable(error)
+      return (data ?? {}) as { id?: string }
+    }
     if (command.type === 'saveProfile')
       throw new Error('Save shared profile settings from the Profile page.')
     if (command.type === 'updateSettlement' && command.proof)

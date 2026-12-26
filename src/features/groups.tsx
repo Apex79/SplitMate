@@ -16,6 +16,7 @@ import { useBase, useWorkspaceMutation, WorkspaceData } from '../lib/workspace'
 import { readImage } from '../services/storage'
 import { balances, person, type Group, type Workspace } from '../services/workspace'
 import { currency } from '../utils/money'
+import { GroupDebts } from './group-debts'
 
 export function Groups() {
   const [params, setParams] = useSearchParams()
@@ -300,8 +301,10 @@ const tabs = ['Expenses', 'Balances', 'Members'] as const
 
 function GroupOverview({ state, group }: { state: Workspace; group: Group }) {
   const base = useBase()
-  const [tab, setTab] = useState<(typeof tabs)[number]>('Expenses')
   const [params, setParams] = useSearchParams()
+  const [tab, setTab] = useState<(typeof tabs)[number]>(() =>
+    params.get('view') === 'balances' ? 'Balances' : 'Expenses',
+  )
   const showInvite = params.get('invite') === '1'
   const expenses = state.expenses.filter((expense) => expense.groupId === group.id)
   const expenseIds = new Set(expenses.map((expense) => expense.id))
@@ -374,7 +377,7 @@ function GroupOverview({ state, group }: { state: Workspace; group: Group }) {
                       <span>
                         {expense.cancelled
                           ? 'Cancelled'
-                          : `Your share ${currency(expense.shares[state.profile.id] ?? 0)} · ${settled ? 'Settled' : 'Outstanding'}`}
+                          : `Your share ${currency(expense.shares[state.profile.id] ?? 0)} · ${group.simplifyDebts ? 'Original split' : settled ? 'Settled' : 'Outstanding'}`}
                       </span>
                     </div>
                   </Link>
@@ -389,16 +392,23 @@ function GroupOverview({ state, group }: { state: Workspace; group: Group }) {
             action="Add expense"
           />
         ))}
-      {tab === 'Balances' &&
-        (payments.length ? (
-          <div className="panel list-panel">
-            {payments.map((payment) => (
-              <PaymentRow key={payment.id} state={state} payment={payment} />
-            ))}
-          </div>
-        ) : (
-          <Empty title="No group payments" />
-        ))}
+      {tab === 'Balances' && (
+        <div className="form-stack">
+          <GroupDebts state={state} group={group} />
+          {group.simplifyDebts && payments.length > 0 && (
+            <h2>Original expense payment records (history)</h2>
+          )}
+          {payments.length ? (
+            <div className="panel list-panel">
+              {payments.map((payment) => (
+                <PaymentRow key={payment.id} state={state} payment={payment} />
+              ))}
+            </div>
+          ) : (
+            <Empty title="No group payments" />
+          )}
+        </div>
+      )}
       {tab === 'Members' && (
         <div className="panel list-panel">
           {group.members.map((id) => {
