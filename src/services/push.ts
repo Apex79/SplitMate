@@ -190,22 +190,60 @@ export async function removePushSubscription() {
   await subscription.unsubscribe().catch(() => false)
 }
 
+const localWorkerReadyError =
+  'The notification worker is still starting. Open SplitMate again and retry.'
+
+async function localNotificationRegistration() {
+  if (!('serviceWorker' in navigator)) throw new Error(registrationError)
+  const serviceWorker = navigator.serviceWorker
+  const existing = await serviceWorker.getRegistration()
+  if (existing?.active?.state === 'activated') return existing
+
+  // `ready` waits for an active registration, which can take longer after a PWA update.
+  let timer: number | undefined
+  try {
+    const ready = await Promise.race([
+      serviceWorker.ready,
+      new Promise<never>((_, reject) => {
+        timer = window.setTimeout(() => reject(new Error(localWorkerReadyError)), 15000)
+      }),
+    ])
+    if (!ready.active) throw new Error(localWorkerReadyError)
+    return ready
+  } finally {
+    if (timer !== undefined) window.clearTimeout(timer)
+  }
+}
+
 export async function showLocalTestNotification() {
   if ((await requestPushPermission()) !== 'granted')
     throw new Error('Browser notification permission was not granted.')
-  const worker = await registration()
-  const active = worker.active
-  if (!active) throw new Error(registrationError)
-  const channel = new MessageChannel()
-  await new Promise<void>((resolve, reject) => {
-    const timer = window.setTimeout(() => finish(false), 4000)
-    function finish(ok: boolean) {
-      window.clearTimeout(timer)
-      channel.port1.close()
-      if (ok) resolve()
-      else reject(new Error('The notification worker is not ready. Reload and try again.'))
-    }
-    channel.port1.onmessage = (event) => finish(event.data?.ok === true)
-    active.postMessage({ type: 'SPLITMATE_LOCAL_PUSH_TEST' }, [channel.port2])
-  })
+  const worker = await localNotificationRegistration()
+  // Show the local notification directly. Do not depend on a worker message response
+  // or a short deadline. The registered worker still handles notification clicks.
+  try {
+    await worker.showNotification('SplitMate local test', {
+      body: 'This device can display notifications. No remote push was sent.',
+      icon: '/icon-192.png?icon-v=2',
+      badge: '/icon-192.png',
+      tag: 'splitmate-local-test',
+      data: {
+        type: window.location.pathname.startsWith('/demo/')
+          ? 'splitmate-demo-test'
+          : 'splitmate-app-test',
+      },
+    })
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'NotAllowedError')
+      throw new Error(
+        'The browser blocked this notification. Check browser and device notification settings.',
+        { cause: error },
+      )
+    if (error instanceof DOMException && error.name === 'InvalidStateError')
+      throw new Error(localWorkerReadyError, { cause: error })
+    throw new Error(
+      'This device could not display the local notification. Check its browser and system notification settings, then retry.',
+      { cause: error },
+    )
+  }
 }
