@@ -70,7 +70,15 @@ export function Groups() {
                             <Users size={16} /> {group.members.length}{' '}
                             {group.members.length === 1 ? 'member' : 'members'}
                           </span>
-                          <strong className={net < 0 ? 'negative money' : 'positive money'}>
+                          <strong
+                            className={
+                              net < 0
+                                ? 'negative money'
+                                : net > 0
+                                  ? 'positive money'
+                                  : 'muted money'
+                            }
+                          >
                             {net > 0 && '+'}
                             {currency(net)}
                           </strong>

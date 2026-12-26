@@ -163,7 +163,11 @@ export function GroupDebts({ state, group }: { state: Workspace; group: Group })
                     </strong>
                     <span>{net < 0 ? 'Owes' : net > 0 ? 'Receives' : 'Settled'}</span>
                   </div>
-                  <strong className={net < 0 ? 'money negative' : 'money positive'}>
+                  <strong
+                    className={
+                      net < 0 ? 'money negative' : net > 0 ? 'money positive' : 'money muted'
+                    }
+                  >
                     {currency(Math.abs(net))}
                   </strong>
                 </div>

@@ -15,6 +15,7 @@
   --accent: #a14d3a;
   --wash: #f3e5df;
   --success: #574766;
+  --balance-positive: #08783f;
   --danger: #a52e38;
   --warning: #784b31;
   --purple: #574766;
@@ -42,6 +43,7 @@
   --accent: #e3a393;
   --wash: #392925;
   --success: #d7c3e0;
+  --balance-positive: #5ce49b;
   --danger: #ffadb2;
   --warning: #e6bfa0;
   --purple: #d7c3e0;
@@ -1257,7 +1259,7 @@ input[type='checkbox'] {
   overflow-wrap: anywhere;
 }
 .positive {
-  color: var(--success);
+  color: var(--balance-positive);
 }
 .negative {
   color: var(--danger);
@@ -1612,7 +1614,7 @@ legend {
   color: var(--text);
 }
 .summary dd.positive {
-  color: var(--success);
+  color: var(--balance-positive);
 }
 .summary-share {
   font-size: 12px;

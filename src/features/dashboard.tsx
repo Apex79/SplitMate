@@ -154,7 +154,11 @@ function Overview({ state }: { state: Workspace }) {
                       <strong>{group.name}</strong>
                       <span>{group.members.length} members</span>
                     </div>
-                    <strong className={net < 0 ? 'negative money' : 'positive money'}>
+                    <strong
+                      className={
+                        net < 0 ? 'negative money' : net > 0 ? 'positive money' : 'muted money'
+                      }
+                    >
                       {currency(net)}
                     </strong>
                   </Link>
